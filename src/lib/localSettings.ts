@@ -20,11 +20,49 @@ export async function updateProfile(profile: LocalProfile): Promise<LocalProfile
   if (native) return invoke("update_profile", { profile });
   write("sr.profile", profile); return profile;
 }
+const usageKey = "sr.usage";
+const dayKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const shiftDay = (days: number) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() + days); return dayKey(date); };
+/** Zapisuje zużycie w podglądzie Vite, żeby statystyki i wykres liczyły tokeny także bez Tauri. */
+export function recordLocalUsage(tokens: number, messages: number): void {
+  if (native) return;
+  const map = read<Record<string, UsageDay>>(usageKey, {});
+  const today = dayKey(new Date());
+  const entry = map[today] ?? { date: today, tokens: 0, messages: 0 };
+  map[today] = { date: today, tokens: entry.tokens + Math.max(0, Math.round(tokens)), messages: entry.messages + Math.max(0, messages) };
+  write(usageKey, map);
+}
+function previewDays(): UsageDay[] {
+  const map = read<Record<string, UsageDay>>(usageKey, {});
+  const days: UsageDay[] = [];
+  for (let i = 364; i >= 0; i--) { const key = shiftDay(-i); days.push(map[key] ?? { date: key, tokens: 0, messages: 0 }); }
+  return days;
+}
+function previewStats(): ProfileStats {
+  const days = previewDays();
+  const active = days.filter((day) => day.messages > 0 || day.tokens > 0);
+  let longest = 0, run = 0, start: string | null = null, previous = "";
+  let longestStart: string | null = null, longestEnd: string | null = null, record: UsageDay | null = null;
+  for (const day of active) {
+    const date = new Date(day.date + "T12:00:00"); date.setDate(date.getDate() - 1);
+    if (previous && dayKey(date) === previous) run += 1; else { run = 1; start = day.date; }
+    if (run > longest) { longest = run; longestStart = start; longestEnd = day.date; }
+    previous = day.date;
+    if (!record || day.tokens > record.tokens || (day.tokens === record.tokens && day.date > record.date)) record = day;
+  }
+  const current = previous === dayKey(new Date()) || previous === shiftDay(-1);
+  return {
+    tokens: days.reduce((sum, day) => sum + day.tokens, 0), messages: days.reduce((sum, day) => sum + day.messages, 0),
+    activeDays: active.length, record,
+    currentStreak: current ? run : 0, currentStart: current ? start : null,
+    longestStreak: longest, longestStart, longestEnd,
+  };
+}
 export async function getProfileStats(): Promise<ProfileStats> {
   if (native) return invoke("get_profile_stats");
-  return { tokens: 0, messages: 0, activeDays: 0, record: null, currentStreak: 0, currentStart: null, longestStreak: 0, longestStart: null, longestEnd: null };
+  return previewStats();
 }
-export const getActivityHeatmap = (): Promise<UsageDay[]> => native ? invoke("get_activity_heatmap") : Promise.resolve([]);
+export const getActivityHeatmap = (): Promise<UsageDay[]> => native ? invoke("get_activity_heatmap") : Promise.resolve(previewDays());
 export const getUpdatePreferences = (): Promise<UpdatePreferences> => native ? invoke("get_update_preferences") : Promise.resolve(read("sr.updates", defaultUpdates));
 export async function saveUpdatePreferences(preferences: UpdatePreferences): Promise<void> {
   if (native) return invoke("save_update_preferences", { preferences });

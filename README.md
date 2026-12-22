@@ -129,7 +129,7 @@ Szablony zespołów można kopiować i importować w widoku „Zespoły”. Impo
 
 ## Profil, aktualizacje i pakiety 0.1.0
 
-Profil i ustawienia aktualizacji są dostępne z ustawień oraz z paska bocznego. Statystyki są zapisywane w lokalnej bazie SQLite od momentu wdrożenia tej funkcji. Licznik wiadomości obejmuje odpowiedzi modeli, w tym odpowiedzi porównawcze i obrazy. Tokeny obejmują wartości zgłoszone przez dostawców. Dni są liczone według lokalnego kalendarza. KPI obejmują ostatnie 365 dni, a mapa pokazuje 52 tygodnie kalendarzowe z bieżącym tygodniem. Kopiowanie karty wymaga działania użytkownika i obsługi schowka przez system.
+Profil i ustawienia aktualizacji są dostępne z ustawień oraz z paska bocznego. Statystyki są zapisywane w lokalnej bazie SQLite od momentu wdrożenia tej funkcji. Licznik wiadomości obejmuje odpowiedzi modeli, w tym odpowiedzi porównawcze i obrazy. Tokeny obejmują wartości zgłoszone przez dostawców, a gdy dostawca ich nie poda (na przykład OpenCode przez HTTP, porównania lub obrazy), szacunek: jeden token na cztery znaki promptu i odpowiedzi. W podglądzie Vite tokeny, wiadomości i żądania są zapisywane lokalnie w przeglądarce. Dni są liczone według lokalnego kalendarza. KPI obejmują ostatnie 365 dni, a mapa pokazuje 52 tygodnie kalendarzowe z bieżącym tygodniem. Kopiowanie karty wymaga działania użytkownika i obsługi schowka przez system.
 
 Widok aktualizacji zapisuje preferencje lokalnie. Sprawdzanie i instalacja aktualizacji nie są podłączone do kanału wydań w tym wydaniu. Przełączniki nie uruchamiają pobierania ani instalacji w tle. Aplikacja nie wysyła statystyk profilu.
 
@@ -181,3 +181,7 @@ Uproszczono UI zgodnie z audytem: usunięto powielone karty i wyszukiwarki, Code
 ## Wersja desktopowa 0.15.0
 
 Interfejs przestrzega przepisu Vane Code: tokeny, DM Sans i Geist Mono, górna belka 48px, lista czatów z kartą „Cel dnia”, zwijanymi folderami i awatarami, start z płomieniem serii i szablonami, pole tekstowe z gooey pod „+”, menu modelu wyrastające z przycisku, dock z magnetycznym powiększaniem i limitami oraz panelem aktywności. Dodano menu czatu pod prawym przyciskiem z „Cofnij”, komendy `/nowy`, `/wyczysc`, `/pauza`, `/aktywnosc`, `/panel`, iskry i rozgrzewanie pola, wpadające cyfry, skeleton stron, wykres 53×7 i przełączniki 38×22. Szczegóły w `RELEASE_NOTES_0.15.0.md`.
+
+## Wersja desktopowa 0.16.0
+
+Zużycie tokenów jest liczone w każdej odpowiedzi: z wartości zgłoszonych przez dostawcę albo z szacunku (jeden token na cztery znaki promptu i odpowiedzi), gdy dostawca ich nie podaje. Obejmuje to OpenCode, porównania modeli i generowanie obrazów. Podgląd Vite zapisuje tokeny, wiadomości i żądania w `localStorage`, więc profil, wykres aktywności i cel dnia liczą się także bez Tauri. Szczegóły w `RELEASE_NOTES_0.16.0.md`.

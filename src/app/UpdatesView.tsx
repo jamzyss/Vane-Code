@@ -5,6 +5,11 @@ import { checkForUpdates, getUpdatePreferences, installUpdateWhenIdle, saveUpdat
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.16.0", [
+    "Zużycie tokenów liczy się w każdej odpowiedzi: najpierw wartości zgłoszone przez dostawcę, a gdy ich brak, szacunek z długości tekstu.",
+    "Podgląd Vite zapisuje lokalnie tokeny, wiadomości i żądania, więc statystyki profilu, wykres aktywności i cel dnia liczą się także bez Tauri.",
+    "Tokeny obejmują też odpowiedzi OpenCode, porównania modeli i generowanie obrazów.",
+  ]],
   ["0.15.0", [
     "Nowy wygląd Vane Code zgodny z przepisem: tokeny kolorów, czcionki DM Sans i Geist Mono, układ z listą czatów, panelem aktywności i pływającym dockiem.",
     "Nowe animacje: powiększanie docka, zlewające się krople pod „+”, menu modelu wyrastające z przycisku, wpadające cyfry, iskry i rozgrzewanie pola, przechył kart i płynne przejścia.",

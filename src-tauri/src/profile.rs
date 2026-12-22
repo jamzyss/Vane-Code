@@ -46,6 +46,11 @@ pub fn record_usage(db: &Connection, tokens: u64, messages: u64) -> Result<(), S
     db.execute("INSERT INTO daily_usage(date,tokens,messages) VALUES (?1,?2,?3) ON CONFLICT(date) DO UPDATE SET tokens=tokens+excluded.tokens,messages=messages+excluded.messages", params![date,tokens,messages]).map_err(|e| e.to_string())?;
     Ok(())
 }
+/// Estimate token count from text length when a provider does not report usage.
+pub fn estimate_tokens(text: &str) -> u64 {
+    let chars = text.chars().count() as u64;
+    chars.div_ceil(4)
+}
 pub fn read_days(db: &Connection, start: NaiveDate, end: NaiveDate) -> Result<Vec<Day>, String> {
     let mut stmt = db.prepare("SELECT date,tokens,messages FROM daily_usage WHERE date >= ?1 AND date <= ?2 ORDER BY date").map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![start.to_string(),end.to_string()], |r| Ok(Day { date: r.get(0)?, tokens: r.get(1)?, messages: r.get(2)? })).map_err(|e| e.to_string())?;
@@ -125,6 +130,9 @@ mod tests {
         record_usage(&db,20,1).unwrap();
         let stats = stats(&db,Local::now().date_naive()).unwrap();
         assert_eq!((stats.tokens,stats.messages),(30,2));
+        assert_eq!(estimate_tokens(""),0);
+        assert_eq!(estimate_tokens("abcd"),1);
+        assert_eq!(estimate_tokens("zażółć gęślą"),3);
         let prefs = UpdatePreferences::default();
         assert!(prefs.auto_download && !prefs.auto_install);
         save(&db,"updates",&prefs).unwrap();

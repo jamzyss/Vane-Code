@@ -528,6 +528,7 @@ async fn run_comparison_branch(
             .map(|message| (message.role.clone(), message.content.clone()))
             .collect::<Vec<_>>();
         let prompt = opencode::bounded_prompt("", &turns, 14_000);
+        let prompt_tokens = profile::estimate_tokens(&prompt);
         let emit = |delta: String, done: bool| {
             input
                 .app
@@ -565,6 +566,11 @@ async fn run_comparison_branch(
             .await?
         };
         emit(String::new(), true)?;
+        let total_tokens = if total_tokens > 0 {
+            total_tokens
+        } else {
+            prompt_tokens.saturating_add(profile::estimate_tokens(&output))
+        };
         return Ok(Some(ComparisonSaveItem {
             id,
             provider_id: "opencode".into(),
@@ -588,6 +594,7 @@ async fn run_comparison_branch(
         "xai" => input.grok_key,
         _ => None,
     };
+    let prompt_tokens: u64 = input.messages.iter().map(|message| profile::estimate_tokens(&message.content)).sum();
     let request = SendRequest {
         model: ModelId(input.model.model_id.clone()),
         messages: input.messages,
@@ -650,12 +657,18 @@ async fn run_comparison_branch(
         return Ok(None);
     }
     emit(String::new(), true)?;
+    let reported = input_tokens.saturating_add(output_tokens);
+    let total_tokens = if reported > 0 {
+        reported
+    } else {
+        prompt_tokens.saturating_add(profile::estimate_tokens(&output))
+    };
     Ok(Some(ComparisonSaveItem {
         id,
         provider_id: input.model.provider_id,
         model_id: input.model.model_id,
         output,
-        total_tokens: input_tokens.saturating_add(output_tokens),
+        total_tokens,
     }))
 }
 
@@ -1076,7 +1089,7 @@ async fn generate_image(
         let db = state.db.lock().map_err(|error| error.to_string())?;
         storage::record_model_request(&db, "google", &entry.model_id)?;
         storage::update_assistant_message(&db, &message, &chat_id)?;
-        profile::record_usage(&db, 0, 1)?;
+        profile::record_usage(&db, profile::estimate_tokens(prompt), 1)?;
     }
     Ok(Some(message))
 }
@@ -1232,7 +1245,12 @@ async fn send_message(
             let db = state.db.lock().map_err(|e| e.to_string())?;
             storage::update_assistant_message(&db, &message, &chat_id)?;
             storage::record_model_request(&db, "opencode", &choice.model_id)?;
-            profile::record_usage(&db, tokens, 1)?;
+            let counted = if tokens > 0 {
+                tokens
+            } else {
+                profile::estimate_tokens(&prompt).saturating_add(profile::estimate_tokens(&message.content))
+            };
+            profile::record_usage(&db, counted, 1)?;
         }
         delta(String::new(), true)?;
         return Ok(());
@@ -1489,6 +1507,7 @@ async fn send_message(
             );
         }
     }
+    let prompt_tokens: u64 = messages.iter().map(|message| profile::estimate_tokens(&message.content)).sum();
     use futures_util::StreamExt;
     let mut selected: Option<(f32, String, String, providers::ProviderStream, String)> = None;
     let mut last_error = String::new();
@@ -1694,7 +1713,13 @@ async fn send_message(
         let db = state.db.lock().map_err(|error| error.to_string())?;
         storage::update_assistant_message(&db, &final_message, &chat_id)?;
         if !final_message.content.is_empty() {
-            profile::record_usage(&db, input_tokens.saturating_add(output_tokens), 1)?;
+            let reported = input_tokens.saturating_add(output_tokens);
+            let tokens = if reported > 0 {
+                reported
+            } else {
+                prompt_tokens.saturating_add(profile::estimate_tokens(&final_message.content))
+            };
+            profile::record_usage(&db, tokens, 1)?;
         }
     }
     app.emit(

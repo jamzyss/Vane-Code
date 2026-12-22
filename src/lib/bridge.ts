@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentRole, ChatDelta, ChatSearchResult, ChatSummary, McpServer, McpTool, Message, ModelBudget, ModelOption, ProjectNote, ProviderStatus, RankingDocument, RegressionResult, ReleaseReview, TaskType, UsageSummary } from "./types";
 import initialRanking from "../../src-tauri/resources/ranking.v1.json";
+import { recordLocalUsage } from "./localSettings";
 
 export const isNative = isTauri();
 
@@ -175,11 +176,17 @@ export async function sendMessage(
   const answer = "To jest podgląd interfejsu. Po uruchomieniu Vane Code jako aplikacji Tauri odpowiedź będzie generowana lokalnie przez wybrany model albo bezpośrednio przez API dostawcy. Klucze API zostaną zapisane w magazynie poświadczeń systemu Windows.";
   onDelta({ chatId, messageId, delta: "", taskType, modelId: "Tryb podglądu", reason: "Uruchom aplikację desktopową, aby połączyć modele" });
   previewStopped.delete(chatId);
+  let streamed = "";
   for (const word of answer.split(" ")) {
     await new Promise((resolve) => window.setTimeout(resolve, 14));
     if (previewStopped.delete(chatId)) break;
+    streamed += `${word} `;
     onDelta({ chatId, messageId, delta: `${word} ` });
   }
+  const usage = readPreviewUsage();
+  const today = previewDayKey();
+  try { localStorage.setItem("sr.requests", JSON.stringify({ total: usage.total + 1, today: (usage.day === today ? usage.today : 0) + 1, day: today })); } catch { /* ignore */ }
+  recordLocalUsage(estimateTokens(content) + estimateTokens(streamed), 1);
   onDelta({ chatId, messageId, delta: "", done: true, modelId: "Tryb podglądu", taskType });
 }
 
@@ -208,8 +215,15 @@ const previewBudgets: ModelBudget[] = [];
 export async function listBudgets(): Promise<ModelBudget[]> {
   return isNative ? invoke("list_model_budgets") : [...previewBudgets];
 }
+interface PreviewRequests { total: number; today: number; day: string }
+const previewDayKey = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
+const readPreviewUsage = (): PreviewRequests => { try { return JSON.parse(localStorage.getItem("sr.requests") ?? "null") ?? { total: 0, today: 0, day: "" }; } catch { return { total: 0, today: 0, day: "" }; } };
+/** Szacunek tokenów: około czterech znaków na token, jak w licznikach modeli. */
+const estimateTokens = (text: string) => text.length === 0 ? 0 : Math.ceil(Array.from(text).length / 4);
 export async function getUsageSummary(): Promise<UsageSummary> {
-  return isNative ? invoke("get_usage_summary") : { totalRequests: 0, localRequests: 0, todayRequests: 0 };
+  if (isNative) return invoke("get_usage_summary");
+  const usage = readPreviewUsage();
+  return { totalRequests: usage.total, localRequests: usage.total, todayRequests: usage.day === previewDayKey() ? usage.today : 0 };
 }
 export async function saveBudget(budget: ModelBudget): Promise<void> {
   if (isNative) return invoke("save_model_budget", { budget });
