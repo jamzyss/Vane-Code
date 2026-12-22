@@ -5,6 +5,14 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
+#[derive(Debug)]
+pub struct ScanResult {
+    pub installed: bool,
+    pub endpoint_connected: bool,
+    pub models: Vec<String>,
+    pub detail: String,
+}
+
 pub fn find_executable() -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         "opencode.exe"
@@ -79,7 +87,199 @@ pub fn parse_models(text: &str) -> Vec<String> {
             models.push(line.to_owned());
         }
     }
+    models.sort();
     models
+}
+
+pub fn parse_api_models(value: &Value) -> Vec<String> {
+    let mut models = Vec::new();
+    if let Some(items) = value.as_array() {
+        for item in items {
+            let provider = item
+                .get("providerID")
+                .or_else(|| item.get("providerId"))
+                .and_then(Value::as_str);
+            let id = item.get("id").and_then(Value::as_str);
+            if let Some(id) = id {
+                let full_id = if id.contains('/') {
+                    id.to_owned()
+                } else if let Some(provider) = provider {
+                    format!("{provider}/{id}")
+                } else {
+                    id.to_owned()
+                };
+                if full_id.contains('/') && !models.contains(&full_id) {
+                    models.push(full_id);
+                }
+            }
+        }
+    } else if let Some(groups) = value.as_object() {
+        for (provider, group) in groups {
+            let Some(entries) = group.as_object() else {
+                continue;
+            };
+            for (key, model) in entries {
+                let id = model.get("id").and_then(Value::as_str).unwrap_or(key);
+                let full_id = if id.contains('/') {
+                    id.to_owned()
+                } else {
+                    format!("{provider}/{id}")
+                };
+                if !models.contains(&full_id) {
+                    models.push(full_id);
+                }
+            }
+        }
+    }
+    models.sort();
+    models
+}
+
+pub async fn endpoint_models(
+    client: &reqwest::Client,
+    base_url: &str,
+) -> Result<Vec<String>, String> {
+    let base_url = base_url.trim().trim_end_matches('/');
+    let info_url = format!("{base_url}/api/info");
+    let info = client
+        .get(&info_url)
+        .timeout(Duration::from_millis(900))
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "OpenCode endpoint nie odpowiedział na czas.".to_owned()
+            } else {
+                "OpenCode endpoint jest niedostępny.".to_owned()
+            }
+        })?;
+    if !info.status().is_success() {
+        return Err(if info.status() == reqwest::StatusCode::UNAUTHORIZED {
+            "OpenCode działa, ale endpoint wymaga uwierzytelnienia. Użyję lokalnego CLI, jeśli jest dostępne.".into()
+        } else {
+            format!("OpenCode endpoint zwrócił HTTP {}.", info.status())
+        });
+    }
+    let response = client
+        .get(format!("{base_url}/api/model"))
+        .timeout(Duration::from_secs(2))
+        .send()
+        .await
+        .map_err(|_| "OpenCode nie zwrócił modeli API.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "OpenCode API modeli zwróciło HTTP {}.",
+            response.status()
+        ));
+    }
+    let value: Value = response
+        .json()
+        .await
+        .map_err(|_| "OpenCode zwrócił nieprawidłowy format JSON modeli.".to_owned())?;
+    Ok(parse_api_models(&value))
+}
+
+pub async fn scan(
+    client: &reqwest::Client,
+    base_url: &str,
+    executable: Option<&Path>,
+) -> ScanResult {
+    let resolved = resolve_executable(executable).ok();
+    match endpoint_models(client, base_url).await {
+        Ok(models) => ScanResult {
+            installed: resolved.is_some(),
+            endpoint_connected: true,
+            detail: format!(
+                "Połączono z lokalnym serwerem OpenCode · {} modeli",
+                models.len()
+            ),
+            models,
+        },
+        Err(endpoint_error) => {
+            if let Some(path) = resolved {
+                match models(Some(&path)).await {
+                    Ok(models) => ScanResult {
+                        installed: true,
+                        endpoint_connected: false,
+                        detail: if models.is_empty() {
+                            format!("Wykryto OpenCode ({}) · brak modeli", path.display())
+                        } else {
+                            format!("Połączono przez OpenCode CLI · {} modeli", models.len())
+                        },
+                        models,
+                    },
+                    Err(error) => ScanResult {
+                        installed: true,
+                        endpoint_connected: false,
+                        models: Vec::new(),
+                        detail: format!(
+                            "Wykryto OpenCode, ale nie udało się odczytać modeli: {error}"
+                        ),
+                    },
+                }
+            } else {
+                ScanResult {
+                    installed: false,
+                    endpoint_connected: false,
+                    models: Vec::new(),
+                    detail: if endpoint_error.contains("wymaga uwierzytelnienia") {
+                        endpoint_error
+                    } else {
+                        "Nie znaleziono OpenCode.".into()
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub async fn start_service(executable: Option<&Path>) -> Result<(), String> {
+    let mut command = Command::new(resolve_executable(executable)?);
+    command
+        .args(["service", "start"])
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(20), command.output())
+        .await
+        .map_err(|_| "Uruchamianie usługi OpenCode przekroczyło limit czasu.".to_owned())?
+        .map_err(|_| "Nie udało się uruchomić usługi OpenCode.".to_owned())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err("OpenCode nie uruchomił usługi. Spróbuj otworzyć OpenCode ręcznie.".into())
+    }
+}
+
+pub async fn generate_http(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    let (provider_id, model_id) = model
+        .split_once('/')
+        .ok_or_else(|| "Model OpenCode ma nieprawidłowy identyfikator.".to_owned())?;
+    let response = client.post(format!("{}/api/experimental/generate/text", base_url.trim_end_matches('/')))
+        .timeout(Duration::from_secs(180))
+        .json(&serde_json::json!({ "prompt": prompt, "model": { "providerID": provider_id, "id": model_id } }))
+        .send().await.map_err(|_| "Nie udało się wysłać zadania do serwera OpenCode.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            "OpenCode endpoint wymaga uwierzytelnienia. Uruchom przez lokalne CLI lub skonfiguruj dostęp.".into()
+        } else {
+            format!("OpenCode API zwróciło HTTP {}.", response.status())
+        });
+    }
+    let value: Value = response
+        .json()
+        .await
+        .map_err(|_| "OpenCode zwrócił nieprawidłową odpowiedź.".to_owned())?;
+    value
+        .pointer("/data/text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "OpenCode nie zwrócił tekstu odpowiedzi.".into())
 }
 
 pub fn provider_login_command(provider_id: &str) -> Result<&'static str, String> {
@@ -280,50 +480,6 @@ where
     }
 }
 
-pub fn launch(executable: Option<&Path>) -> Result<(), String> {
-    let executable = resolve_executable(executable)?;
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd.exe")
-            .args(["/K"])
-            .arg(executable)
-            .creation_flags(0x0000_0010)
-            .spawn()
-            .map_err(|error| format!("Nie udało się uruchomić OpenCode: {error}"))?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let command = format!(
-            "'{}'",
-            executable.display().to_string().replace('\'', "'\\''")
-        );
-        let script = format!("tell application \"Terminal\" to do script \"{command}\"");
-        std::process::Command::new("osascript")
-            .args(["-e", &script])
-            .spawn()
-            .map_err(|error| format!("Nie udało się uruchomić Terminala: {error}"))?;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if std::process::Command::new("x-terminal-emulator")
-            .arg("-e")
-            .arg(&executable)
-            .spawn()
-            .is_err()
-        {
-            std::process::Command::new("xterm")
-                .arg("-e")
-                .arg(&executable)
-                .spawn()
-                .map_err(|error| {
-                    format!("Nie udało się uruchomić terminala dla OpenCode: {error}")
-                })?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,6 +531,17 @@ mod tests {
             .1,
             8
         );
+    }
+
+    #[test]
+    fn maps_api_models_from_grouped_and_flat_responses() {
+        let grouped = serde_json::json!({"openai": {"gpt-4.1": {"id":"gpt-4.1"}}, "google": {"gemini": {"id":"vendor/gemini"}}});
+        assert_eq!(
+            parse_api_models(&grouped),
+            vec!["openai/gpt-4.1", "vendor/gemini"]
+        );
+        let flat = serde_json::json!([{"id":"claude-3","providerID":"anthropic"}]);
+        assert_eq!(parse_api_models(&flat), vec!["anthropic/claude-3"]);
     }
 
     #[test]

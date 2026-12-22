@@ -16,7 +16,7 @@ import { getProfile, updateProfile, type LocalProfile } from "../lib/localSettin
 import { conversationMarkdown } from "../lib/conversationMarkdown";
 import { readUiPreferences, writeUiPreferences } from "../lib/preferences";
 import {
-  assignChatSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
+  assignChatSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, getOpenCodeUrl, saveOpenCodeUrl, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
   registerLocalModels, stopGeneration, saveApiKey, saveOllamaUrl, saveRole, sendMessage,
 } from "../lib/bridge";
 import type { AgentRole, ChatDelta, ChatSummary, Message, ModelOption, ProviderStatus, UsageSummary, ViewKey } from "../lib/types";
@@ -31,6 +31,7 @@ export function App() {
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [view, setView] = useState<ViewKey>("chat");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsProvider, setSettingsProvider] = useState("ollama");
   const [localProfile, setLocalProfile] = useState<LocalProfile | null>(null);
   useEffect(() => {
     let active = true;
@@ -150,7 +151,8 @@ export function App() {
       setMessages([]);
     }
   }, []);
-  const refreshProviders = () => { void getProviders().then(setProviders); };
+  const refreshProviders = () => { void getProviders().then(setProviders).catch(() => setNotice("Nie udało się odświeżyć statusów dostawców.")); };
+  const openCodeStatus = providers.find(provider => provider.id === "opencode");
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
@@ -346,6 +348,12 @@ export function App() {
           <SidebarResize width={sidebarWidth} onWidth={setSidebarWidth} />
         </>}
         <section className="workspace-main">
+          {view === "chat" && openCodeStatus && <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", borderBottom: "1px solid rgba(255,255,255,.07)", color: "#aeb4bd", fontSize: 12 }}>
+            <span className="router-health-dot" /><b style={{ color: "#e5e7eb" }}>OpenCode</b><span>{openCodeStatus.detail}</span>
+            <button className="tool-pill" onClick={refreshProviders}>Wykryj ponownie</button>
+            {!openCodeStatus.connected && openCodeStatus.detail.startsWith("Wykryto OpenCode") && <button className="tool-pill" onClick={async () => { try { await launchOpenCode(); await new Promise(resolve => window.setTimeout(resolve, 900)); refreshProviders(); } catch (error) { setNotice(error instanceof Error ? error.message : "Nie udało się uruchomić OpenCode."); } }}>Uruchom i połącz</button>}
+            <button className="tool-pill" onClick={() => { setSettingsProvider("opencode"); setSettingsOpen(true); }}>Klucz API / URL</button>
+          </div>}
           <div className="workspace-content">
           {view === "chat" ? (
             <div className="chat-workspace">
@@ -401,7 +409,7 @@ export function App() {
           </div>
         </section>
       </motion.div>}</AnimatePresence>
-      <AnimatePresence>{settingsOpen && <SettingsDialog onLoginProvider={async providerId => { try { await beginProviderLogin(providerId); setNotice(`Otworzono logowanie do ${providerId === "openai" ? "ChatGPT" : providerId === "anthropic" ? "Claude" : "Gemini"}. Połącz konto w nowym terminalu, wróć tutaj i wybierz „Odśwież wykrywanie”.`); } catch (error) { setNotice(error instanceof Error ? error.message : "Nie udało się otworzyć logowania."); } }} onOpenCodeModels={async () => {
+      <AnimatePresence>{settingsOpen && <SettingsDialog initialProvider={settingsProvider} onLoginProvider={async providerId => { try { await beginProviderLogin(providerId); setNotice(`Otworzono logowanie do ${providerId === "openai" ? "ChatGPT" : providerId === "anthropic" ? "Claude" : "Gemini"}. Połącz konto w nowym terminalu, wróć tutaj i wybierz „Odśwież wykrywanie”.`); } catch (error) { setNotice(error instanceof Error ? error.message : "Nie udało się otworzyć logowania."); } }} onOpenCodeModels={async () => {
         try {
           const available = (await listModels()).filter(model => model.providerId === "opencode");
           if (!available.length) { setNotice("Brak modeli OpenCode. Sprawdź instalację i konfigurację w OpenCode."); return; }
@@ -557,11 +565,12 @@ function ModelPicker({ models, target, current, exclude, onPick, onClose, onSett
   return <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><motion.section className="settings-dialog model-dialog" initial={{ y: 8 }} animate={{ y: 0 }}><header className="dialog-header"><div><span className="eyebrow">ROUTING</span><h2>{target === "primary" ? "Wybierz model" : "Wybierz drugi model"}</h2></div><button className="icon-button" onClick={onClose}><X size={16} /></button></header><div className="model-list">{target === "primary" && <button className="model-option" onClick={() => onPick(null)}><Sparkles size={16} /><span>Auto<small>Router wybiera model dla zadania</small></span>{!current && <Check size={14} />}</button>}{models.filter((model) => !exclude || model.modelId !== exclude.modelId || model.providerId !== exclude.providerId).map((model) => <button key={`${model.providerId}:${model.modelId}`} className="model-option" onClick={() => onPick(model)}><Cpu size={16} /><span>{model.modelId}<small>{model.providerId}</small></span>{current?.modelId === model.modelId && current.providerId === model.providerId && <Check size={14} />}</button>)}{models.length === 0 && <p className="empty-notes">Brak dostępnych modeli z rankingu.</p>}</div><div className="dialog-footer"><span>Modele dostępne lokalnie lub przez API</span><button onClick={onSettings}>Konfiguruj <ExternalLink size={12} /></button></div></motion.section></motion.div>;
 }
 
-function SettingsDialog({ onOpenCodeModels, onLoginProvider, onNavigate, providers, onClose, onRefresh, onNotice }: { onOpenCodeModels: () => void; onLoginProvider: (providerId: "openai" | "anthropic" | "google") => void; onNavigate: (target: "profile" | "updates") => void; providers: ProviderStatus[]; onClose: () => void; onRefresh: () => void; onNotice: (text: string) => void }) {
-  const [selected, setSelected] = useState("ollama");
+function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, onNavigate, providers, onClose, onRefresh, onNotice }: { initialProvider: string; onOpenCodeModels: () => void; onLoginProvider: (providerId: "openai" | "anthropic" | "google") => void; onNavigate: (target: "profile" | "updates") => void; providers: ProviderStatus[]; onClose: () => void; onRefresh: () => void; onNotice: (text: string) => void }) {
+  const [selected, setSelected] = useState(initialProvider);
   const [apiKey, setApiKey] = useState("");
   const [ollamaUrl, setOllamaUrl] = useState("http://localhost:11434");
   const [opencodePath, setOpencodePath] = useState("");
+  const [opencodeUrl, setOpencodeUrl] = useState("http://127.0.0.1:4096");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let active = true;
@@ -569,6 +578,7 @@ function SettingsDialog({ onOpenCodeModels, onLoginProvider, onNavigate, provide
       if (active) onNotice("Nie udało się odczytać adresu Ollama.");
     });
     void getOpenCodePath().then((path) => { if (active) setOpencodePath(path); }).catch(() => {});
+    void getOpenCodeUrl().then((url) => { if (active) setOpencodeUrl(url); }).catch(() => {});
     return () => { active = false; };
   }, [onNotice]);
   const selectedProvider = providers.find((provider) => provider.id === selected);
@@ -591,7 +601,8 @@ function SettingsDialog({ onOpenCodeModels, onLoginProvider, onNavigate, provide
     <div className="settings-shortcuts"><button onClick={() => onNavigate("profile")}>Profil</button><button onClick={() => onNavigate("updates")}>Aktualizacje</button></div><div className="settings-layout"><nav className="provider-list">{providers.map((provider) => <button key={provider.id} className={`provider-select ${selected === provider.id ? "active" : ""}`} onClick={() => setSelected(provider.id)}><span className={`provider-symbol ${provider.id}`}>{provider.kind === "local" ? <Cpu size={15} /> : <Sparkles size={14} />}</span><span><b>{provider.name}</b><small>{provider.connected ? "Połączono" : provider.detail}</small></span>{provider.connected && <span className="connected-mark"><Check size={11} /></span>}</button>)}</nav>
       <div className="provider-form"><div className="provider-form-title"><span className={`provider-symbol large ${selected}`}>{selectedProvider?.kind === "local" ? <Cpu size={18} /> : <Sparkles size={17} />}</span><div><h3>{providerName}</h3><span>{selected === "opencode" ? "Aplikacja lokalna" : selectedProvider?.kind === "local" ? "Model lokalny" : "Dostawca API"}</span></div></div>
         {selected === "opencode" ? <><p className="field-help">Zaloguj się do swojego konta dostawcy. Vane Code otworzy osobne okno terminala OpenCode, które przeprowadzi logowanie. Hasło wpisujesz wyłącznie na stronie dostawcy.</p>
-          <label className="field-label">Ścieżka OpenCode (pusta = wykryj automatycznie)</label><input className="text-input" value={opencodePath} onChange={(event) => setOpencodePath(event.target.value)} placeholder="opencode" /><div className="provider-auth-list"><button onClick={async () => { try { await saveOpenCodePath(opencodePath); onRefresh(); } catch { onNotice("Nie udało się zapisać ścieżki OpenCode."); } }}>Zapisz ścieżkę</button><button onClick={async () => { try { await launchOpenCode(); } catch (error) { onNotice(error instanceof Error ? error.message : "Nie udało się uruchomić OpenCode."); } }}>Połącz / Uruchom OpenCode</button><button onClick={() => onLoginProvider("openai")}>Zaloguj konto ChatGPT</button><button onClick={() => onLoginProvider("anthropic")}>Zaloguj konto Claude</button><button onClick={() => onLoginProvider("google")}>Zaloguj Google AI Ultra</button></div>
+          <label className="field-label">Adres lokalnego serwera</label><input className="text-input" value={opencodeUrl} onChange={(event) => setOpencodeUrl(event.target.value)} placeholder="http://127.0.0.1:4096" /><button className="remove-key" onClick={async () => { try { await saveOpenCodeUrl(opencodeUrl); onRefresh(); onNotice("Zapisano adres i ponownie wykryto OpenCode."); } catch (error) { onNotice(error instanceof Error ? error.message : "Nie udało się zapisać adresu."); } }}>Zapisz adres serwera</button>
+          <label className="field-label">Ścieżka OpenCode (pusta = wykryj automatycznie)</label><input className="text-input" value={opencodePath} onChange={(event) => setOpencodePath(event.target.value)} placeholder="opencode" /><div className="provider-auth-list"><button onClick={async () => { try { await saveOpenCodePath(opencodePath); onRefresh(); } catch { onNotice("Nie udało się zapisać ścieżki OpenCode."); } }}>Zapisz ścieżkę</button><button onClick={async () => { try { await launchOpenCode(); await new Promise(resolve => window.setTimeout(resolve, 900)); onRefresh(); } catch (error) { onNotice(error instanceof Error ? error.message : "Nie udało się uruchomić OpenCode."); } }}>Uruchom usługę w tle</button><button onClick={() => setSelected("openai")}>Klucz API OpenAI</button><button onClick={() => onLoginProvider("openai")}>Zaloguj konto ChatGPT</button><button onClick={() => onLoginProvider("anthropic")}>Zaloguj konto Claude</button><button onClick={() => onLoginProvider("google")}>Zaloguj Google AI Ultra</button></div>
           <p className="field-help">Połączone konta i tokeny przechowuje OpenCode na tym komputerze. Logowanie ChatGPT wymaga obsługiwanego planu. Logowanie Gemini AI Ultra działa pilotażowo i podlega warunkom Google AI Ultra. Konto Claude wymaga zainstalowanego Claude Code.</p>
           <div className="local-actions"><button className="save-provider" disabled={!selectedProvider?.connected} onClick={onOpenCodeModels}>Wybierz model OpenCode <ArrowRight size={14} /></button></div>
           <button className="remove-key" onClick={onRefresh}>Odśwież wykrywanie</button></> : selected === "ollama" ? <><label className="field-label">Adres lokalny</label><input className="text-input" value={ollamaUrl} onChange={(event) => setOllamaUrl(event.target.value)} placeholder="http://localhost:11434" /><p className="field-help">Upewnij się, że Ollama działa na tym urządzeniu. Vane Code nie wysyła żądań do zewnętrznego serwera.</p></> : selectedProvider?.detail === "Wkrótce" ? <div className="coming-soon"><span><Activity size={15} /></span><b>Wsparcie w przygotowaniu</b><small>Na początek dostępne są Ollama i OpenAI. Adaptery pozostałych dostawców dołączymy wkrótce.</small></div> : <><label className="field-label">Klucz API</label><input className="text-input" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={selectedProvider?.connected ? "Wpisz nowy klucz, aby go zmienić" : "sk-••••••••••••••••••••"} autoComplete="off" /><p className="field-help">Klucz jest zapisany w Windows Credential Manager. Nie trafia do bazy czatów ani na serwer Vane Code.</p>{selectedProvider?.connected && <button className="remove-key" onClick={async () => { await removeApiKey(selected); onRefresh(); onNotice("Klucz został usunięty z magazynu systemowego."); }}>Usuń zapisany klucz</button>}</>}

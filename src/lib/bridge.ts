@@ -22,6 +22,9 @@ export async function saveReleaseReview(review: ReleaseReview): Promise<void> {
 export async function getOpenCodePath(): Promise<string> { return isNative ? (await invoke<string | null>("get_opencode_path") ?? "") : ""; }
 export async function saveOpenCodePath(path: string): Promise<void> { if (isNative) await invoke("save_opencode_path", { path }); }
 export async function launchOpenCode(): Promise<void> { if (isNative) await invoke("launch_opencode"); }
+export async function scanOpenCode(): Promise<ProviderStatus> { return isNative ? invoke("scan_opencode") : { id: "opencode", name: "OpenCode", kind: "local", connected: false, connectionState: "disconnected", detail: "Tryb podglądu", remaining: undefined }; }
+export async function getOpenCodeUrl(): Promise<string> { return isNative ? invoke("get_opencode_url") : "http://127.0.0.1:4096"; }
+export async function saveOpenCodeUrl(url: string): Promise<void> { if (isNative) await invoke("save_opencode_url", { url }); }
 
 export async function beginProviderLogin(providerId: "openai" | "anthropic" | "google"): Promise<void> {
   if (!isNative) throw new Error("Logowanie do kont dostawców wymaga aplikacji desktopowej.");
@@ -112,11 +115,12 @@ export async function getMessages(chatId: string): Promise<Message[]> {
 export async function getProviders(): Promise<ProviderStatus[]> {
   if (isNative) return invoke("get_provider_statuses");
   return [
-    { id: "ollama", name: "Ollama", kind: "local", connected: false, detail: "localhost:11434" },
-    { id: "openai", name: "OpenAI", kind: "cloud", connected: false, detail: "Klucz API niepodłączony" },
-    { id: "anthropic", name: "Claude", kind: "cloud", connected: false, detail: "Klucz API niepodłączony" },
-    { id: "google", name: "Gemini", kind: "cloud", connected: false, detail: "Klucz API niepodłączony" },
-    { id: "xai", name: "Grok", kind: "cloud", connected: false, detail: "Klucz API niepodłączony" },
+    { id: "ollama", name: "Ollama", kind: "local", connected: false, connectionState: "disconnected", detail: "localhost:11434" },
+    { id: "opencode", name: "OpenCode", kind: "local", connected: false, connectionState: "disconnected", detail: "Nie znaleziono OpenCode." },
+    { id: "openai", name: "OpenAI", kind: "cloud", connected: false, connectionState: "disconnected", detail: "Klucz API niepodłączony" },
+    { id: "anthropic", name: "Claude", kind: "cloud", connected: false, connectionState: "disconnected", detail: "Klucz API niepodłączony" },
+    { id: "google", name: "Gemini", kind: "cloud", connected: false, connectionState: "disconnected", detail: "Klucz API niepodłączony" },
+    { id: "xai", name: "Grok", kind: "cloud", connected: false, connectionState: "disconnected", detail: "Klucz API niepodłączony" },
   ];
 }
 

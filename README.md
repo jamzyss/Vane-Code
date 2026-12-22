@@ -153,3 +153,7 @@ W ustawieniach OpenCode można rozpocząć logowanie kontem ChatGPT, Claude lub 
 ## Wersja desktopowa 0.7.0
 
 Rozszerzono wykrywanie OpenCode i dodano override ścieżki binarki, uruchamianie klienta oraz obsługę porównywarki modeli OpenCode. Uporządkowano nieużywane interfejsy Rust.
+
+## Wersja desktopowa 0.8.0
+
+Dodano automatyczne wykrywanie endpointu OpenCode, odczyt modeli z API z fallbackiem do CLI, generowanie przez lokalne API, uruchamianie usługi w tle oraz panel statusu z konfiguracją URL i binarki.

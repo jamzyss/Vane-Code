@@ -60,6 +60,7 @@ pub struct ProviderStatus {
     pub name: String,
     pub kind: String,
     pub connected: bool,
+    pub connection_state: String,
     pub detail: String,
     pub remaining: Option<f32>,
 }

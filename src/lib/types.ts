@@ -107,6 +107,7 @@ export interface ProviderStatus {
   name: string;
   kind: "cloud" | "local";
   connected: boolean;
+  connectionState: "connected_local" | "connected_key" | "disconnected";
   detail: string;
   remaining?: number;
 }

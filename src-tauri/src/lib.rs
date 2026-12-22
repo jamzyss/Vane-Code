@@ -30,6 +30,7 @@ struct AppState {
     ollama_url: Mutex<String>,
     generations: generations::Generations,
     opencode_path: Mutex<Option<PathBuf>>,
+    opencode_url: Mutex<String>,
 }
 
 impl AppState {
@@ -41,12 +42,21 @@ impl AppState {
             ollama_url: Mutex::new(ollama_url),
             generations: generations::Generations::default(),
             opencode_path: Mutex::new(None),
+            opencode_url: Mutex::new("http://127.0.0.1:4096".into()),
         }
     }
 
     fn opencode_path(&self) -> Result<Option<PathBuf>, String> {
         Ok(self
             .opencode_path
+            .lock()
+            .map_err(|error| error.to_string())?
+            .clone())
+    }
+
+    fn opencode_url(&self) -> Result<String, String> {
+        Ok(self
+            .opencode_url
             .lock()
             .map_err(|error| error.to_string())?
             .clone())
@@ -356,7 +366,14 @@ async fn list_available_models(state: State<'_, AppState>) -> Result<Vec<ModelOp
         Vec::new()
     };
     let mut options = Vec::new();
-    if let Ok(models) = opencode::models(state.opencode_path()?.as_deref()).await {
+    let scan = opencode::scan(
+        &state.client,
+        &state.opencode_url()?,
+        state.opencode_path()?.as_deref(),
+    )
+    .await;
+    if scan.installed || scan.endpoint_connected {
+        let models = scan.models;
         options.extend(models.into_iter().map(|model_id| ModelOption {
             provider_id: "opencode".into(),
             model_id,
@@ -424,6 +441,9 @@ struct ComparisonBranchInput<'a> {
     gemini_key: Option<&'a str>,
     grok_key: Option<&'a str>,
     opencode_path: Option<PathBuf>,
+    opencode_url: String,
+    opencode_client: reqwest::Client,
+    endpoint_connected: bool,
 }
 
 struct ComparisonSaveItem {
@@ -467,14 +487,23 @@ async fn run_comparison_branch(
                 .map_err(|error| error.to_string())
         };
         emit(String::new(), false)?;
-        let (output, total_tokens) = opencode::generate(
-            input.opencode_path.as_deref(),
-            &input.model.model_id,
-            &prompt,
-            &mut stopped,
-            |text| emit(text.to_owned(), false),
-        )
-        .await?;
+        let (output, total_tokens) = if input.endpoint_connected && input.opencode_path.is_none() {
+            let result = tokio::select! {
+                _ = stopped.changed() => return Ok(None),
+                result = opencode::generate_http(&input.opencode_client, &input.opencode_url, &input.model.model_id, &prompt) => result?,
+            };
+            emit(result.clone(), false)?;
+            (result, 0)
+        } else {
+            opencode::generate(
+                input.opencode_path.as_deref(),
+                &input.model.model_id,
+                &prompt,
+                &mut stopped,
+                |text| emit(text.to_owned(), false),
+            )
+            .await?
+        };
         emit(String::new(), true)?;
         return Ok(Some(ComparisonSaveItem {
             id,
@@ -647,6 +676,8 @@ async fn compare_message(
     let grok_key = read_api_key("xai").ok().flatten();
     let comparison_id = Uuid::new_v4().to_string();
     let opencode_path = state.opencode_path()?;
+    let opencode_url = state.opencode_url()?;
+    let scan = opencode::scan(&state.client, &opencode_url, opencode_path.as_deref()).await;
 
     let first_input = ComparisonBranchInput {
         model: models[0].clone(),
@@ -666,6 +697,9 @@ async fn compare_message(
         gemini_key: gemini_key.as_deref(),
         grok_key: grok_key.as_deref(),
         opencode_path: opencode_path.clone(),
+        opencode_url: opencode_url.clone(),
+        opencode_client: state.client.clone(),
+        endpoint_connected: scan.endpoint_connected,
     };
     let second_input = ComparisonBranchInput {
         model: models[1].clone(),
@@ -685,6 +719,9 @@ async fn compare_message(
         gemini_key: gemini_key.as_deref(),
         grok_key: grok_key.as_deref(),
         opencode_path,
+        opencode_url,
+        opencode_client: state.client.clone(),
+        endpoint_connected: scan.endpoint_connected,
     };
 
     let (first, second) = tokio::join!(
@@ -788,6 +825,7 @@ async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<Provide
             name: "Ollama".to_owned(),
             kind: "local".to_owned(),
             connected: true,
+            connection_state: "connected_local".into(),
             detail: if models.is_empty() {
                 "Połączono · brak pobranych modeli".to_owned()
             } else {
@@ -800,6 +838,7 @@ async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<Provide
             name: "Ollama".to_owned(),
             kind: "local".to_owned(),
             connected: false,
+            connection_state: "disconnected".into(),
             detail: ollama_url,
             remaining: None,
         },
@@ -810,6 +849,12 @@ async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<Provide
         name: "OpenAI".to_owned(),
         kind: "cloud".to_owned(),
         connected: openai_key.is_some(),
+        connection_state: if openai_key.is_some() {
+            "connected_key"
+        } else {
+            "disconnected"
+        }
+        .into(),
         detail: if openai_key.is_some() {
             "Klucz zapisany lokalnie".to_owned()
         } else {
@@ -817,24 +862,25 @@ async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<Provide
         },
         remaining: None,
     };
-    let opencode_path = state.opencode_path()?;
-    let opencode_status = match opencode::models(opencode_path.as_deref()).await {
-        Ok(models) => ProviderStatus {
-            id: "opencode".into(),
-            name: "OpenCode".into(),
-            kind: "local".into(),
-            connected: !models.is_empty(),
-            detail: format!("{} modeli OpenCode", models.len()),
-            remaining: None,
-        },
-        Err(error) => ProviderStatus {
-            id: "opencode".into(),
-            name: "OpenCode".into(),
-            kind: "local".into(),
-            connected: false,
-            detail: error,
-            remaining: None,
-        },
+    let scan = opencode::scan(
+        &state.client,
+        &state.opencode_url()?,
+        state.opencode_path()?.as_deref(),
+    )
+    .await;
+    let opencode_status = ProviderStatus {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        kind: "local".into(),
+        connected: !scan.models.is_empty(),
+        connection_state: if scan.models.is_empty() {
+            "disconnected"
+        } else {
+            "connected_local"
+        }
+        .into(),
+        detail: scan.detail,
+        remaining: None,
     };
     Ok(vec![
         ollama_status,
@@ -853,6 +899,12 @@ fn cloud_status(id: &str, name: &str) -> ProviderStatus {
         name: name.to_owned(),
         kind: "cloud".to_owned(),
         connected,
+        connection_state: if connected {
+            "connected_key"
+        } else {
+            "disconnected"
+        }
+        .into(),
         detail: if connected {
             "Klucz zapisany lokalnie"
         } else {
@@ -1032,7 +1084,11 @@ async fn send_message(
         .filter(|choice| choice.provider_id == "opencode")
     {
         let opencode_path = state.opencode_path()?;
-        let available = opencode::models(opencode_path.as_deref()).await?;
+        let opencode_url = state.opencode_url()?;
+        let scan = opencode::scan(&state.client, &opencode_url, opencode_path.as_deref()).await;
+        let endpoint_connected = scan.endpoint_connected;
+        let installed = scan.installed;
+        let available = scan.models;
         if !available.contains(&choice.model_id) {
             return Err("Model OpenCode jest niedostępny.".into());
         }
@@ -1077,14 +1133,23 @@ async fn send_message(
             .map_err(|e| e.to_string())
         };
         delta(String::new(), false)?;
-        let (output, tokens) = opencode::generate(
-            opencode_path.as_deref(),
-            &choice.model_id,
-            &prompt,
-            &mut stopped,
-            |text| delta(text.to_owned(), false),
-        )
-        .await?;
+        let (output, tokens) = if endpoint_connected && !installed {
+            let output = tokio::select! {
+                _ = stopped.changed() => return Ok(()),
+                result = opencode::generate_http(&state.client, &opencode_url, &choice.model_id, &prompt) => result?,
+            };
+            delta(output.clone(), false)?;
+            (output, 0)
+        } else {
+            opencode::generate(
+                opencode_path.as_deref(),
+                &choice.model_id,
+                &prompt,
+                &mut stopped,
+                |text| delta(text.to_owned(), false),
+            )
+            .await?
+        };
         let message = Message {
             id: id.clone(),
             role: "assistant".into(),
@@ -1670,6 +1735,38 @@ fn get_opencode_path(state: State<'_, AppState>) -> Result<Option<String>, Strin
 }
 
 #[tauri::command]
+fn get_opencode_url(state: State<'_, AppState>) -> Result<String, String> {
+    state.opencode_url()
+}
+
+#[tauri::command]
+fn save_opencode_url(url: String, state: State<'_, AppState>) -> Result<(), String> {
+    let url = url.trim().trim_end_matches('/');
+    let parsed =
+        reqwest::Url::parse(url).map_err(|_| "Podaj prawidłowy adres OpenCode.".to_owned())?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err("Adres OpenCode musi używać HTTP lub HTTPS.".into());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("Nie umieszczaj danych logowania w adresie OpenCode.".into());
+    }
+    if parsed.scheme() == "http" {
+        let host = parsed.host_str().unwrap_or_default();
+        let loopback = host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        if !loopback { return Err("Niezaszyfrowany HTTP jest dozwolony tylko dla lokalnego OpenCode.".into()); }
+    }
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::set_preference(&db, "opencode_url", url)?;
+    drop(db);
+    *state
+        .opencode_url
+        .lock()
+        .map_err(|error| error.to_string())? = url.to_owned();
+    Ok(())
+}
+
+#[tauri::command]
 fn save_opencode_path(path: String, state: State<'_, AppState>) -> Result<(), String> {
     let path = path.trim();
     let value = if path.is_empty() {
@@ -1695,8 +1792,32 @@ fn save_opencode_path(path: String, state: State<'_, AppState>) -> Result<(), St
 }
 
 #[tauri::command]
-fn launch_opencode(state: State<'_, AppState>) -> Result<(), String> {
-    opencode::launch(state.opencode_path()?.as_deref())
+async fn launch_opencode(state: State<'_, AppState>) -> Result<(), String> {
+    opencode::start_service(state.opencode_path()?.as_deref()).await
+}
+
+#[tauri::command]
+async fn scan_opencode(state: State<'_, AppState>) -> Result<ProviderStatus, String> {
+    let scan = opencode::scan(
+        &state.client,
+        &state.opencode_url()?,
+        state.opencode_path()?.as_deref(),
+    )
+    .await;
+    Ok(ProviderStatus {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        kind: "local".into(),
+        connected: !scan.models.is_empty(),
+        connection_state: if scan.models.is_empty() {
+            "disconnected"
+        } else {
+            "connected_local"
+        }
+        .into(),
+        detail: scan.detail,
+        remaining: None,
+    })
 }
 
 #[tauri::command]
@@ -1773,7 +1894,13 @@ pub fn run() {
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from)
                 .filter(|path| path.is_file());
+            let opencode_url = storage::get_preference(&database, "opencode_url")
+                .map_err(std::io::Error::other)?
+                .unwrap_or_else(|| "http://127.0.0.1:4096".into());
             let state = AppState::new(database, ranking_path, ollama_url);
+            if let Ok(mut configured_url) = state.opencode_url.lock() {
+                *configured_url = opencode_url;
+            }
             if let Ok(mut configured_path) = state.opencode_path.lock() {
                 *configured_path = opencode_path;
             } else {
@@ -1790,7 +1917,10 @@ pub fn run() {
             begin_provider_login,
             get_opencode_path,
             save_opencode_path,
+            get_opencode_url,
+            save_opencode_url,
             launch_opencode,
+            scan_opencode,
             list_thread_metadata,
             list_chats,
             search_chats,
