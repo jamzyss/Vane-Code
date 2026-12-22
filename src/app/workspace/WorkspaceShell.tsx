@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleHelp, Columns2,
-  Folder, Inbox, Layers3, ListFilter, Minus, MoreHorizontal,
-  PanelLeft, PanelRight, Plus, Search, Settings, Square, ScrollText, Wrench, X,
-  Bot, Braces, Gauge, RefreshCw, Users, ClipboardCheck,
+  Folder, ListFilter, Minus, MoreHorizontal,
+  PanelLeft, PanelRight, Plus, Search, Settings, Square, Wrench, X,
+  Bot, Braces, Gauge, RefreshCw, Users, ClipboardCheck, Home, Activity,
 } from "lucide-react";
 import vaneIcon from "../../assets/vane-icon.png";
 import { isNative, listSpaces, listThreadMetadata, type ProjectSpace, type ThreadMetadata } from "../../lib/bridge";
@@ -52,26 +52,49 @@ export function TitleBar({ title, tabOpen, canBack, canForward, sidebarOpen, pan
   </header>;
 }
 
-const railItems: { mode: RailMode; label: string; icon: ReactNode }[] = [
-  { mode: "threads", label: "Obszar roboczy", icon: <Layers3 size={19} /> },
-  { mode: "tools", label: "Narzędzia", icon: <Wrench size={19} /> },
-  { mode: "logs", label: "Dziennik i wydania", icon: <ScrollText size={19} /> },
-  { mode: "inbox", label: "Nieprzeczytane", icon: <Inbox size={19} /> },
-];
-export function IconRail({ mode, unread, initials, onMode, onHelp, onSettings, onProfile, onUpdates }: {
+export function IconRail({ mode, unread, initials, onMode, onHelp, onSettings, onProfile, onUpdates, onNew, onSearch, onActivity }: {
   mode: RailMode; unread: number; initials: string;
   onMode: (mode: RailMode) => void; onHelp: () => void; onSettings: () => void; onProfile: () => void; onUpdates: () => void;
+  onNew: () => void; onSearch: () => void; onActivity: () => void;
 }) {
-  return <nav className="icon-rail" aria-label="Nawigacja główna">
-    <div className="rail-main">{railItems.map(item => <button key={item.mode} title={item.label} aria-label={item.label}
-      aria-current={mode === item.mode ? "page" : undefined} className={mode === item.mode ? "active" : ""}
-      onClick={() => onMode(item.mode)}>{item.icon}{item.mode === "inbox" && unread > 0 && <i className="rail-badge" />}</button>)}</div>
-    <div className="rail-bottom">
-      <button title="Otwórz aktualizacje" aria-label="Aktualizacje" onClick={onUpdates}><RefreshCw size={17} /></button>
-      <button title="Pomoc" aria-label="Pomoc" onClick={onHelp}><CircleHelp size={18} /></button>
-      <button title="Ustawienia" aria-label="Ustawienia" onClick={onSettings}><Settings size={18} /></button>
-      <button title="Profil" aria-label="Profil" onClick={onProfile}><span className="rail-avatar">{initials}</span></button>
-    </div>
+  const railRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let pointerX: number | null = null; let frame = 0;
+    const items = [...rail.querySelectorAll<HTMLElement>("button")]; const sizes = items.map(() => 44);
+    const tick = () => {
+      let moving = false;
+      items.forEach((item, index) => {
+        const bounds = item.getBoundingClientRect();
+        const distance = pointerX === null ? 130 : Math.abs(pointerX - bounds.left - bounds.width / 2);
+        const target = 44 + 32 * Math.pow(Math.max(0, 1 - distance / 130), 1.6);
+        sizes[index] += (target - sizes[index]) * .25;
+        item.style.setProperty("--dock-size", `${sizes[index]}px`);
+        if (Math.abs(target - sizes[index]) > .3) moving = true;
+      });
+      frame = moving ? requestAnimationFrame(tick) : 0;
+    };
+    const move = (event: PointerEvent) => { if (event.pointerType === "touch") return; pointerX = event.clientX; if (!frame) frame = requestAnimationFrame(tick); };
+    const leave = () => { pointerX = null; if (!frame) frame = requestAnimationFrame(tick); };
+    rail.addEventListener("pointermove", move); rail.addEventListener("pointerleave", leave);
+    return () => { rail.removeEventListener("pointermove", move); rail.removeEventListener("pointerleave", leave); if (frame) cancelAnimationFrame(frame); };
+  }, []);
+  const items = [
+    { label: "Rozmowy", icon: <Home size={18} />, action: () => onMode("threads"), active: mode === "threads" },
+    { label: "Narzędzia", icon: <Wrench size={18} />, action: () => onMode("tools"), active: mode === "tools" },
+    { label: "Nowy agent", icon: <Bot size={18} />, action: onNew, active: false },
+    { label: "Szukaj", icon: <Search size={18} />, action: onSearch, active: false },
+    { label: "Aktywność", icon: <Activity size={18} />, action: onActivity, active: false },
+    { label: "Aktualizacje", icon: <RefreshCw size={17} />, action: onUpdates, active: mode === "logs" },
+    { label: "Ustawienia", icon: <Settings size={18} />, action: onSettings, active: false },
+  ];
+  return <nav ref={railRef} className="icon-rail" aria-label="Nawigacja główna">
+    {items.map(item => <button key={item.label} className={item.active ? "active" : ""} title={item.label} aria-label={item.label}
+      aria-current={item.active ? "page" : undefined} onClick={item.action}>{item.icon}</button>)}
+    <button title="Profil" aria-label="Profil" className={mode === "inbox" ? "active" : ""} onClick={onProfile}><span className="rail-avatar">{initials}</span></button>
+    {unread > 0 && <span className="dock-unread" aria-label={`${unread} nieprzeczytanych rozmów`}>{unread}</span>}
+    <button className="dock-help" title="Pomoc" aria-label="Pomoc" onClick={onHelp}><CircleHelp size={17} /></button>
   </nav>;
 }
 

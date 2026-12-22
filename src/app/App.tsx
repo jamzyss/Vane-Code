@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, ArrowRight, Bot, Check, ChevronDown, CircleHelp, Cpu, ExternalLink, FileText, FolderPlus, Plus, Search, ImagePlus, MessageSquare, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Activity, ArrowRight, Bot, Check, ChevronDown, CircleHelp, Cpu, ExternalLink, FileText, Plus, Search, ImagePlus, MessageSquare, ShieldCheck, Sparkles, X, Flame, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -12,7 +12,7 @@ import { McpView } from "./McpView";
 import { ReviewView } from "./ReviewView";
 import { ProfileView } from "./ProfileView";
 import { UpdatesView } from "./UpdatesView";
-import { getProfile, updateProfile, type LocalProfile } from "../lib/localSettings";
+import { getProfile, getProfileStats, getActivityHeatmap, updateProfile, type LocalProfile, type ProfileStats, type UsageDay } from "../lib/localSettings";
 import { conversationMarkdown } from "../lib/conversationMarkdown";
 import { readUiPreferences, writeUiPreferences } from "../lib/preferences";
 import {
@@ -21,8 +21,17 @@ import {
   getCodeProject, setCodeProject,
 } from "../lib/bridge";
 import type { AgentRole, ChatDelta, ChatSummary, Message, ModelOption, ProviderStatus, UsageSummary, ViewKey } from "../lib/types";
+import vaneIcon from "../assets/vane-icon.png";
 
 const emptyChat: ChatSummary = { id: "demo-1", title: "Nowa rozmowa", updatedAt: new Date().toISOString() };
+const codeStarters = [
+  ["Strona WWW", "Zbuduj prostą stronę dla mojego projektu: nagłówek, opis i przycisk."],
+  ["Narzędzie w terminalu", "Napisz narzędzie wiersza poleceń, które porządkuje pliki w folderze."],
+  ["Aplikacja webowa", "Zaprojektuj i zbuduj aplikację webową z panelem i listą zadań."],
+  ["Gra w Robloxie", "Stwórz w Robloxie system zwierzaków z zapisem ekwipunku."],
+  ["Serwer MCP", "Zbuduj serwer MCP, który łączy agenta z moim API."],
+];
+const chatStarters = ["Pomóż mi wymyślić mechanikę gry", "Oceń mój pomysł na aplikację", "Wytłumacz mi ten błąd", "Ułóż plan na dziś"];
 
 export function App() {
   const [preferences, setPreferences] = useState(readUiPreferences);
@@ -41,6 +50,9 @@ export function App() {
   const [selfProjectPath, setSelfProjectPath] = useState("");
   const [spacesVersion, setSpacesVersion] = useState(0);
   const [localProfile, setLocalProfile] = useState<LocalProfile | null>(null);
+  const [profileStats, setProfileStats] = useState<ProfileStats | null>(null);
+  const [activityDays, setActivityDays] = useState<UsageDay[]>([]);
+  const [profileDataError, setProfileDataError] = useState("");
   useEffect(() => {
     let active = true;
     void getProfile().then(async (profile) => {
@@ -69,8 +81,8 @@ export function App() {
     return () => media.removeEventListener("change", sync);
   }, [preferences.followSystem]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarWidth, setSidebarWidth] = useState(250);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(292);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [railMode, setRailMode] = useState<RailMode>("threads");
   const [unreadCount, setUnreadCount] = useState(0);
   const [tabOpen, setTabOpen] = useState(true);
@@ -114,6 +126,13 @@ export function App() {
   const [mcpIds, setMcpIds] = useState<string[]>([]);
   const [roles, setRoles] = useState<AgentRole[]>([]);
   const [usage, setUsage] = useState<UsageSummary>({ totalRequests: 0, localRequests: 0, todayRequests: 0 });
+  useEffect(() => {
+    let active = true;
+    void Promise.all([getProfileStats(), getActivityHeatmap()]).then(([stats, days]) => {
+      if (active) { setProfileStats(stats); setActivityDays(days); setProfileDataError(""); }
+    }).catch(error => { if (active) setProfileDataError(error instanceof Error ? error.message : "Statystyki są niedostępne."); });
+    return () => { active = false; };
+  }, [usage.totalRequests]);
   const [activeRole, setActiveRole] = useState<AgentRole | null>(null);
   const [busy, setBusy] = useState(false);
   const [canStop, setCanStop] = useState(false);
@@ -162,6 +181,7 @@ export function App() {
     const handleKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(true); }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); setSearchOpen(true); }
+      if (event.altKey && event.code === "KeyN") { event.preventDefault(); void newChat(); }
       if (event.key === "Escape") { setSearchOpen(false); setSettingsOpen(false); setHelpOpen(false); setModelPicker(null); setMcpPicker(false); setManagingChat(null); closeOnboarding(); }
     };
     window.addEventListener("keydown", handleKey);
@@ -173,8 +193,6 @@ export function App() {
     const timer = window.setTimeout(() => setNotice(""), 3000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-
-  const connectedCount = providers.filter((provider) => provider.connected).length;
 
   const openChat = async (chat: ChatSummary) => {
     activeChatIdRef.current = chat.id;
@@ -343,7 +361,7 @@ export function App() {
   const composerPanel = <div className="workspace-composer">
     {activeRole && <div className="composer-context"><Bot size={13} />{activeRole.name}<button onClick={() => setActiveRole(null)}>Usuń rolę <X size={12} /></button></div>}
     <Composer canStop={canStop} onStop={() => void stop()} onMcp={() => setMcpPicker(true)} mcpCount={mcpIds.length}
-      initialDraft={draftPrompt} onSubmit={(text, image) => {
+      initialDraft={draftPrompt} draftKey={tabOpen ? activeChat.id : "home"} onRecall={() => [...messages].reverse().find(message => message.role === "user")?.content ?? null} onSubmit={(text, image) => {
         if (tabOpen) void submit(text, image);
         else void newChat().then(chat => submit(text, image, chat)).catch(() => setNotice("Nie udało się utworzyć rozmowy."));
       }} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
@@ -355,6 +373,7 @@ export function App() {
 
   return (
     <main className={`workspace-shell ${darkMode ? "" : "workspace-light"}`} onContextMenu={e => { if (import.meta.env.PROD) e.preventDefault(); }}>
+      <svg className="vc-goo-filter" aria-hidden="true"><filter id="vc-goo" x="-100%" y="-400%" width="300%" height="600%" colorInterpolationFilters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="7" /><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 20 -9" /></filter></svg>
       <TitleBar title={view === "chat" ? activeChat.title : ({ memory: "Pamięć projektu", teams: "Zespoły", mcp: "Integracje MCP", ranking: "Ranking modeli", review: "Przegląd wydania", profile: "Profil", updates: "Aktualizacje" } as Record<string, string>)[view]}
         tabOpen={tabOpen} canBack={historyIndex > 0} canForward={historyIndex < history.current.length - 1}
         sidebarOpen={sidebarOpen} panelOpen={panelOpen} onBack={() => moveHistory(-1)} onForward={() => moveHistory(1)}
@@ -364,7 +383,8 @@ export function App() {
         <IconRail mode={railMode} unread={unreadCount} initials={localProfile?.initials || initials}
           onMode={mode => { setRailMode(mode); setSidebarOpen(true); if (mode === "threads" || mode === "inbox") { setView("chat"); } }}
           onHelp={() => setHelpOpen(true)} onSettings={() => setSettingsOpen(true)}
-          onProfile={() => { setView("profile"); setTabOpen(true); }} onUpdates={() => { setView("updates"); setRailMode("logs"); setTabOpen(true); }} />
+          onProfile={() => { setView("profile"); setTabOpen(true); }} onUpdates={() => { setView("updates"); setRailMode("logs"); setTabOpen(true); }}
+          onNew={() => void newChat()} onSearch={() => setSearchOpen(true)} onActivity={() => setPanelOpen(v => !v)} />
         {sidebarOpen && <>
           <div className="sidebar-size" style={{ width: sidebarWidth }}>
             <Sidebar mode={railMode} chats={chats} activeId={tabOpen && view === "chat" ? activeChat.id : ""} view={view} busy={busy} refreshKey={spacesVersion}
@@ -382,8 +402,26 @@ export function App() {
           {view === "chat" ? (
             <div className="chat-workspace">
               <ChatCanvas empty={!tabOpen || messages.length === 0} emptyContent={<div className="start-screen">
-                <div className="start-heading"><h1>W czym mogę pomóc?</h1><span className="project-pill"><FolderPlus size={13} />Historia zapisywana lokalnie</span></div>
+                <div className="start-heading">
+                  <img src={vaneIcon} alt="" />
+                  <div className="start-heading-copy"><h1>Co dziś budujemy?</h1><p>{workspaceMode === "code" ? "Opisz zadanie, a agent rozpisze je na kroki." : "Porozmawiaj o pomyśle, zanim powstanie kod."}</p></div>
+                  <div className="start-heat" aria-label={profileStats ? `Seria dni: ${profileStats.currentStreak}` : "Seria dni niedostępna"}>
+                    <span className="streak-flame"><Flame size={30} fill="currentColor" /><b>{profileStats ? profileStats.currentStreak : "—"}</b></span>
+                    <div className="start-week">{Array.from({ length: 7 }, (_, index) => {
+                      const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - (6 - index));
+                      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+                      const entry = activityDays.find(day => day.date === key); const letter = ["P", "W", "Ś", "C", "P", "S", "N"][(date.getDay() + 6) % 7];
+                      return <span key={key} className={entry && (entry.messages || entry.tokens) ? "lit" : ""} title={`${key}: ${entry?.messages ?? 0} wiadomości`}>{letter}</span>;
+                    })}</div>
+                  </div>
+                </div>
+                {profileDataError && <p className="start-data-error" role="status">Statystyki lokalne niedostępne: {profileDataError}</p>}
                 {composerPanel}
+                {workspaceMode === "code" ? <section className="start-starters" aria-label="Szablony zadań"><h2>Zacznij od szablonu</h2><div className="starter-grid">{codeStarters.map(([title, prompt], index) => <button key={title} className={`starter-card starter-${index + 1}`} onClick={() => setDraftPrompt(prompt)}
+                  onPointerMove={event => { const rect = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty("--x", `${event.clientX - rect.left}px`); event.currentTarget.style.setProperty("--y", `${event.clientY - rect.top}px`); if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) { event.currentTarget.style.setProperty("--rx", `${(.5 - (event.clientY - rect.top) / rect.height) * 8}deg`); event.currentTarget.style.setProperty("--ry", `${((event.clientX - rect.left) / rect.width - .5) * 8}deg`); } }}
+                  onPointerLeave={event => { event.currentTarget.style.setProperty("--rx", "0deg"); event.currentTarget.style.setProperty("--ry", "0deg"); }}>
+                  <span className={`starter-preview starter-preview-${index + 1}`} aria-hidden="true"><i /><i /><i /><i /></span><b>{title}</b>
+                </button>)}</div></section> : <section className="start-quick" aria-label="Tematy rozmowy">{chatStarters.map(prompt => <button key={prompt} onClick={() => setDraftPrompt(prompt)}>{prompt}<ArrowRight size={14} /></button>)}</section>}
                 <div className="recent-chats" aria-label="Ostatnie rozmowy">{chats.filter(chat => chat.title !== "Nowa rozmowa").slice(0, 5).map(chat => <button key={chat.id} title={chat.title} onClick={() => void openChat(chat)}><MessageSquare size={15} /><span>{chat.title}</span><time>{new Date(chat.updatedAt).toLocaleDateString("pl-PL", { day: "numeric", month: "short" })}</time></button>)}</div>
               </div>}>
                 <div className={`conversation ${compareMode ? "compare" : ""}`}>
@@ -409,10 +447,15 @@ export function App() {
           </div>
         </section>
         {panelOpen && <aside className="workspace-details">
-          <header><b>Szczegóły</b><button aria-label="Zamknij panel" onClick={() => setPanelOpen(false)}><X size={16} /></button></header>
+          <header><b>Aktywność</b><button aria-label="Zamknij panel" onClick={() => setPanelOpen(false)}><X size={16} /></button></header>
           <h3>{tabOpen ? activeChat.title : "Brak otwartej karty"}</h3>
-          <p>Wiadomości · {tabOpen ? messages.length : 0}</p>
-          <p>Połączeni dostawcy · {connectedCount}</p><p>Żądania lokalne · {usage.localRequests}</p>
+          <p>{busy ? "Agent odpowiada…" : `${messages.length} wiadomości`} · {usage.localRequests} żądań lokalnych</p>
+          {!messages.length ? <p className="activity-empty">Po wysłaniu zadania pojawią się tu wiadomości i wybrany model.</p> : <div className="activity-list" aria-label="Ostatnia aktywność">
+            {messages.slice(-10).reverse().map(message => <article className="activity-entry" key={message.id}><i /><div>
+              <p>{message.content || (message.done ? "Brak treści" : "Generowanie odpowiedzi…")}</p>
+              <small>{message.role === "user" ? "Ty" : message.modelId || "Asystent"}{message.routeReason ? ` · ${message.routeReason}` : ""}</small>
+            </div></article>)}
+          </div>}
         </aside>}
       </div>
 
@@ -439,7 +482,9 @@ export function App() {
       <AnimatePresence>{managingChat && <ChatManager chat={managingChat} onClose={() => setManagingChat(null)} onRename={renameCurrentChat} onDelete={deleteCurrentChat} />}</AnimatePresence>
       <AnimatePresence>{modelPicker && <ModelPicker models={models} target={modelPicker} current={modelPicker === "primary" ? selectedModel : compareModel} exclude={modelPicker === "compare" ? selectedModel : null} onClose={() => setModelPicker(null)} onSettings={() => { setModelPicker(null); setSettingsOpen(true); }} onPick={(model) => { if (modelPicker === "primary") { setSelectedModel(model); if (compareMode && model) { setModelPicker("compare"); return; } if (!model) setCompareMode(false); } else setCompareModel(model); setModelPicker(null); }} />}</AnimatePresence>
       <AnimatePresence>{mcpPicker && <McpPicker selected={mcpIds} onSave={(ids) => { setMcpIds(ids); setMcpPicker(false); }} onClose={() => setMcpPicker(false)} onManage={() => { setMcpPicker(false); setView("mcp"); }} />}</AnimatePresence>
-      <AnimatePresence>{searchOpen && <SearchDialog chats={chats} onClose={() => setSearchOpen(false)} onSelect={(chat) => { setSearchOpen(false); void openChat(chat); }} />}</AnimatePresence>
+      <AnimatePresence>{searchOpen && <SearchDialog chats={chats} onClose={() => setSearchOpen(false)} onSelect={(chat) => { setSearchOpen(false); void openChat(chat); }}
+        onNew={() => void newChat()} onActivity={() => setPanelOpen(true)} onSettings={() => setSettingsOpen(true)}
+        onProfile={() => { setView("profile"); setTabOpen(true); }} onUpdates={() => { setView("updates"); setRailMode("logs"); setTabOpen(true); }} />}</AnimatePresence>
       <AnimatePresence>{projectOpen && <ProjectDialog onClose={() => setProjectOpen(false)} onCreate={async name => {
         await createSpace(name); setSpacesVersion(value => value + 1); setProjectOpen(false); setNotice(`Utworzono projekt „${name}”.`);
       }} />}</AnimatePresence>
@@ -603,7 +648,7 @@ function ModelPicker({ models, target, current, exclude, onPick, onClose, onSett
   models: ModelOption[]; target: "primary" | "compare"; current: ModelOption | null; exclude: ModelOption | null;
   onPick: (model: ModelOption | null) => void; onClose: () => void; onSettings: () => void;
 }) {
-  return <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><motion.section className="settings-dialog model-dialog" initial={{ y: 8 }} animate={{ y: 0 }}><header className="dialog-header"><div><span className="eyebrow">ROUTING</span><h2>{target === "primary" ? "Wybierz model" : "Wybierz drugi model"}</h2></div><button className="icon-button" onClick={onClose}><X size={16} /></button></header><div className="model-list">{target === "primary" && <button className="model-option" onClick={() => onPick(null)}><Sparkles size={16} /><span>Auto<small>Router wybiera model dla zadania</small></span>{!current && <Check size={14} />}</button>}{models.filter((model) => !exclude || model.modelId !== exclude.modelId || model.providerId !== exclude.providerId).map((model) => <button key={`${model.providerId}:${model.modelId}`} className="model-option" onClick={() => onPick(model)}><Cpu size={16} /><span>{model.modelId}<small>{model.providerId}</small></span>{current?.modelId === model.modelId && current.providerId === model.providerId && <Check size={14} />}</button>)}{models.length === 0 && <p className="empty-notes">Brak dostępnych modeli z rankingu.</p>}</div><div className="dialog-footer"><span>Modele dostępne lokalnie lub przez API</span><button onClick={onSettings}>Konfiguruj <ExternalLink size={12} /></button></div></motion.section></motion.div>;
+  return <motion.div className="dialog-backdrop model-picker-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><motion.section className="model-picker-popover" initial={{ opacity: 0, scale: .88, y: 14 }} animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: .52, ease: [.3, 1.35, .5, 1] } }} exit={{ opacity: 0, scale: .94, y: 8, transition: { duration: .26, ease: [.4, 0, .2, 1] } }}><header className="dialog-header"><div><span className="eyebrow">ROUTING</span><h2>{target === "primary" ? "Wybierz model" : "Wybierz drugi model"}</h2></div><button className="icon-button" onClick={onClose}><X size={16} /></button></header><div className="model-list">{target === "primary" && <button className="model-option" onClick={() => onPick(null)}><Sparkles size={16} /><span>Auto<small>Router wybiera model dla zadania</small></span>{!current && <Check size={14} />}</button>}{models.filter((model) => !exclude || model.modelId !== exclude.modelId || model.providerId !== exclude.providerId).map((model) => <button key={`${model.providerId}:${model.modelId}`} className="model-option" onClick={() => onPick(model)}><Cpu size={16} /><span>{model.modelId}<small>{model.providerId}</small></span>{current?.modelId === model.modelId && current.providerId === model.providerId && <Check size={14} />}</button>)}{models.length === 0 && <p className="empty-notes">Brak dostępnych modeli z rankingu.</p>}</div><div className="dialog-footer"><span>Modele dostępne lokalnie lub przez API</span><button onClick={onSettings}>Konfiguruj <ExternalLink size={12} /></button></div></motion.section></motion.div>;
 }
 
 function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, onNavigate, providers, onClose, onRefresh, onNotice }: { initialProvider: string; onOpenCodeModels: () => void; onLoginProvider: (providerId: "openai" | "anthropic" | "google") => void; onNavigate: (target: "profile" | "updates") => void; providers: ProviderStatus[]; onClose: () => void; onRefresh: () => void; onNotice: (text: string) => void }) {
@@ -668,7 +713,10 @@ function ProjectDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (
   </motion.div>;
 }
 
-function SearchDialog({ chats, onClose, onSelect }: { chats: ChatSummary[]; onClose: () => void; onSelect: (chat: ChatSummary) => void }) {
+function SearchDialog({ chats, onClose, onSelect, onNew, onActivity, onSettings, onProfile, onUpdates }: {
+  chats: ChatSummary[]; onClose: () => void; onSelect: (chat: ChatSummary) => void;
+  onNew: () => void; onActivity: () => void; onSettings: () => void; onProfile: () => void; onUpdates: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; results: Awaited<ReturnType<typeof searchChats>> }>({ query: "", results: [] });
   const [selected, setSelected] = useState(0);
@@ -686,29 +734,38 @@ function SearchDialog({ chats, onClose, onSelect }: { chats: ChatSummary[]; onCl
   }, [query]);
   const term = query.trim();
   const contentMatches = found.query === term ? found.results : [];
-  const titleMatches = chats.filter((chat) => chat.title.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
+  const titleMatches = term ? chats.filter((chat) => chat.title.toLocaleLowerCase().includes(term.toLocaleLowerCase())) : chats.slice(0, 5);
   const matches = [
     ...titleMatches.map((chat) => ({ chat, excerpt: contentMatches.find((item) => item.chat.id === chat.id)?.excerpt ?? "" })),
     ...contentMatches.filter((item) => !titleMatches.some((chat) => chat.id === item.chat.id)),
   ];
+  const commands = [
+    { title: "Nowy czat", detail: "Utwórz pustą rozmowę", icon: <Plus size={15} />, run: onNew },
+    { title: "Panel aktywności", detail: "Pokaż ostatnie wiadomości i routing", icon: <Activity size={15} />, run: onActivity },
+    { title: "Modele i dostawcy", detail: "Ustawienia połączeń", icon: <Cpu size={15} />, run: onSettings },
+    { title: "Profil", detail: "Lokalne statystyki", icon: <Bot size={15} />, run: onProfile },
+    { title: "Aktualizacje", detail: "Wersja i preferencje", icon: <RefreshCw size={15} />, run: onUpdates },
+  ].filter(item => !term || item.title.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
+  const entries = [...commands.map(command => ({ kind: "command" as const, key: command.title, title: command.title, subtitle: command.detail, icon: command.icon, run: command.run })),
+    ...matches.map(({ chat, excerpt }) => ({ kind: "chat" as const, key: chat.id, title: chat.title, subtitle: excerpt, icon: <MessageSquare size={15} />, run: () => onSelect(chat) }))];
   return <motion.div className="dialog-backdrop search-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
     onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <motion.div className="search-dialog" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
       <div className="search-input-row"><Search size={17} /><input autoFocus aria-label="Szukaj w rozmowach" value={query} placeholder="Szukaj w rozmowach…"
         onChange={(event) => { setQuery(event.target.value); setSelected(0); setError(""); }}
         onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            setSelected((index) => Math.max(0, Math.min(matches.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
-          } else if (event.key === "Enter" && matches[selected]) { event.preventDefault(); onSelect(matches[selected].chat); }
+              setSelected((index) => Math.max(0, Math.min(entries.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
+            } else if (event.key === "Enter" && entries[selected]) { event.preventDefault(); onClose(); entries[selected].run(); }
         }} /><kbd>ESC</kbd></div>
-      <div className="search-results"><span className="eyebrow">ROZMOWY</span>
-        {matches.map(({ chat, excerpt }, index) => <button key={chat.id} className={index === selected ? "search-selected" : ""}
-          onMouseEnter={() => setSelected(index)} onClick={() => onSelect(chat)}>
-          <MessageSquare size={15} /><span><b>{chat.title}</b>{term && excerpt && <small>{excerpt}</small>}</span><ArrowRight size={13} />
+      <div className="search-results"><span className="eyebrow">POLECENIA I ROZMOWY</span>
+        {entries.map((entry, index) => <button key={entry.key} className={index === selected ? "search-selected" : ""}
+          onMouseEnter={() => setSelected(index)} onClick={() => { onClose(); entry.run(); }}>
+          {entry.icon}<span><b>{entry.title}</b>{entry.subtitle && <small>{entry.subtitle}</small>}</span><ArrowRight size={13} />
         </button>)}
         {error && <div className="no-results">{error}</div>}
-        {matches.length === 0 && !error && <div className="no-results">Brak wyników dla „{query}”</div>}
+        {entries.length === 0 && !error && <div className="no-results">Brak wyników dla „{query}”</div>}
       </div>
       <div className="search-footer"><span>↑↓ nawiguj</span><span>↵ otwórz</span><span>ESC zamknij</span></div>
     </motion.div>

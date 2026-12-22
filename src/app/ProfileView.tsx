@@ -77,7 +77,7 @@ export function ProfileView({ onProfileChange }: { onProfileChange: (p: LocalPro
       <div className="local-actions"><button onClick={() => { setNotice(""); setDialog("share"); }}><Share2 size={15} />Udostępnij</button>
       <button onClick={() => { setDraft({ ...profile }); setNotice(""); setDialog("edit"); }}><Pencil size={15} />Edytuj profil</button></div>
     </div>
-    <div className="local-kpis">{cards.map(([title, value, sub]) => <section key={title} className="local-card"><span>{title}</span><strong>{value}</strong><small>{sub}</small></section>)}</div>
+    <div className="local-kpis">{cards.map(([title, value, sub], cardIndex) => <section key={title} className="local-card"><span>{title}</span><strong className="number-pop" aria-label={String(value)}>{String(value).split("").map((digit, digitIndex) => <span key={`${digit}-${digitIndex}`} style={{ animationDelay: `${cardIndex * 90 + digitIndex * 45}ms` }}>{digit}</span>)}</strong><small>{sub}</small></section>)}</div>
     <section className="local-card activity-card"><h2>Aktywność na tym komputerze</h2><p>{stats.activeDays} aktywnych dni w ostatnim roku</p>
       {days.length ? <div className="heat-scroll"><div className="heat-content"><div className="heat-months">{labels.map((m, i) => <span key={i}>{m}</span>)}</div>
       <div className="heat-grid">{days.map(d => {
