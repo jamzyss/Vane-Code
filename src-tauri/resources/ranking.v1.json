@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-21T00:00:00Z",
+  "source": "bundled-initial",
+  "entries": [
+    { "task_type": "image", "provider_id": "google", "model_id": "gemini-2.5-flash-image", "score": 0.0, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "coding", "provider_id": "ollama", "model_id": "qwen2.5-coder:7b", "score": 0.82, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "coding", "provider_id": "ollama", "model_id": "qwen2.5-coder:14b", "score": 0.87, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "coding", "provider_id": "openai", "model_id": "gpt-4.1-mini", "score": 0.84, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "design", "provider_id": "openai", "model_id": "gpt-4.1", "score": 0.84, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "design", "provider_id": "ollama", "model_id": "llama3.2:latest", "score": 0.68, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "image", "provider_id": "openai", "model_id": "gpt-4.1", "score": 0.8, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "reasoning", "provider_id": "openai", "model_id": "o3-mini", "score": 0.9, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "reasoning", "provider_id": "ollama", "model_id": "deepseek-r1:8b", "score": 0.75, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "research", "provider_id": "openai", "model_id": "gpt-4.1", "score": 0.88, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "writing", "provider_id": "openai", "model_id": "gpt-4.1-mini", "score": 0.86, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "writing", "provider_id": "ollama", "model_id": "llama3.2:latest", "score": 0.71, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "other", "provider_id": "openai", "model_id": "gpt-4.1-mini", "score": 0.75, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "other", "provider_id": "ollama", "model_id": "llama3.2:latest", "score": 0.65, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "research", "provider_id": "ollama", "model_id": "llama3.2:latest", "score": 0.62, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "reasoning", "provider_id": "ollama", "model_id": "llama3.2:latest", "score": 0.61, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" },
+    { "task_type": "coding", "provider_id": "ollama", "model_id": "llama3.2:latest", "score": 0.59, "sample_count": 0, "updated_at": "2026-12-21T00:00:00Z" }
+  ]
+}

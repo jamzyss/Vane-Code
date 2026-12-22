@@ -1,0 +1,1651 @@
+mod domain;
+mod generations;
+mod mcp;
+mod profile;
+mod providers;
+mod opencode;
+mod router;
+mod storage;
+
+use crate::{
+    domain::{ChatDelta, ChatSummary, Message, ModelOption, ProviderStatus},
+    providers::{
+        anthropic::AnthropicProvider, gemini::GeminiProvider, ollama::OllamaProvider,
+        openai::OpenAiProvider, ChatMessage, ModelId, Provider, SendRequest,
+    },
+};
+use chrono::Utc;
+use keyring::Entry;
+use rusqlite::Connection;
+use std::{path::PathBuf, sync::Mutex, time::Duration};
+use tauri::{Emitter, Manager, State};
+use uuid::Uuid;
+
+const SERVICE_NAME: &str = "dev.smartrouter.desktop";
+
+struct AppState {
+    db: Mutex<Connection>,
+    ranking_path: PathBuf,
+    client: reqwest::Client,
+    ollama_url: Mutex<String>,
+    generations: generations::Generations,
+}
+
+impl AppState {
+    fn new(db: Connection, ranking_path: PathBuf, ollama_url: String) -> Self {
+        Self {
+            db: Mutex::new(db),
+            ranking_path,
+            client: reqwest::Client::new(),
+            ollama_url: Mutex::new(ollama_url),
+            generations: generations::Generations::default(),
+        }
+    }
+}
+
+#[tauri::command]
+fn list_chats(state: State<'_, AppState>) -> Result<Vec<ChatSummary>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::list_chats(&db)
+}
+
+#[tauri::command]
+fn search_chats(
+    query: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<domain::ChatSearchResult>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::search_chats(&db, &query)
+}
+
+#[tauri::command]
+fn create_chat(state: State<'_, AppState>) -> Result<ChatSummary, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::create_chat(&db)
+}
+
+#[tauri::command]
+fn rename_chat(id: String, title: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::rename_chat(&db, &id, &title)
+}
+
+#[tauri::command]
+fn delete_chat(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::delete_chat(&mut db, &id)
+}
+
+#[tauri::command]
+fn get_messages(
+    chat_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<storage::DisplayMessage>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::display_messages(&db, &chat_id)
+}
+
+#[tauri::command]
+fn list_notes(
+    space_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<storage::ProjectNote>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::space_notes(&db, space_id.as_deref())
+}
+
+#[tauri::command]
+fn add_note(
+    content: String,
+    space_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<storage::ProjectNote, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::add_space_note(&db, space_id.as_deref(), &content)
+}
+
+#[tauri::command]
+fn delete_note(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::delete_space_note(&db, &id)
+}
+
+#[tauri::command]
+fn list_spaces(state: State<'_, AppState>) -> Result<Vec<storage::ProjectSpace>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::list_spaces(&db)
+}
+
+#[tauri::command]
+fn create_space(name: String, state: State<'_, AppState>) -> Result<storage::ProjectSpace, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::create_space(&db, &name)
+}
+
+#[tauri::command]
+fn get_chat_space(chat_id: String, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::chat_space(&db, &chat_id)
+}
+
+#[tauri::command]
+fn assign_chat_space(
+    chat_id: String,
+    space_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::assign_space(&db, &chat_id, space_id.as_deref())
+}
+
+#[tauri::command]
+fn import_team(
+    template: storage::TeamTemplate,
+    state: State<'_, AppState>,
+) -> Result<storage::ImportedTeam, String> {
+    let mut db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::import_team(&mut db, template)
+}
+
+#[tauri::command]
+fn list_teams(state: State<'_, AppState>) -> Result<Vec<storage::AgentTeam>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::list_teams(&db)
+}
+
+#[tauri::command]
+fn save_team(team: storage::AgentTeam, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::save_team(&db, &team)
+}
+
+#[tauri::command]
+fn delete_team(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::delete_team(&db, &id)
+}
+
+#[tauri::command]
+fn list_roles(state: State<'_, AppState>) -> Result<Vec<storage::AgentRole>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::list_roles(&db)
+}
+
+#[tauri::command]
+fn save_role(role: storage::AgentRole, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::save_role(&db, &role)
+}
+
+#[tauri::command]
+fn delete_role(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::delete_role(&db, &id)
+}
+
+#[tauri::command]
+fn list_model_budgets(state: State<'_, AppState>) -> Result<Vec<storage::ModelBudget>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::model_budgets(&db)
+}
+
+#[tauri::command]
+fn get_usage_summary(state: State<'_, AppState>) -> Result<storage::UsageSummary, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::usage_summary(&db)
+}
+
+#[tauri::command]
+fn save_model_budget(
+    budget: storage::ModelBudget,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::set_model_budget(&db, &budget)
+}
+
+#[tauri::command]
+fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<storage::McpServer>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::list_mcp_servers(&db)
+}
+
+#[tauri::command]
+fn save_mcp_server(
+    server: storage::McpServer,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::save_mcp_server(&db, &server)
+}
+
+#[tauri::command]
+fn delete_mcp_server(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::delete_mcp_server(&db, &id)
+}
+
+#[tauri::command]
+async fn mcp_tools(
+    server_id: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let server = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::list_mcp_servers(&db)?
+            .into_iter()
+            .find(|item| item.id == server_id)
+            .ok_or("Nie znaleziono serwera MCP.")?
+    };
+    mcp::request(server.url, None).await
+}
+
+#[tauri::command]
+async fn mcp_call(
+    server_id: String,
+    name: String,
+    arguments: serde_json::Map<String, serde_json::Value>,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let server = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::list_mcp_servers(&db)?
+            .into_iter()
+            .find(|item| item.id == server_id)
+            .ok_or("Nie znaleziono serwera MCP.")?
+    };
+    mcp::request(server.url, Some((name, arguments))).await
+}
+
+#[tauri::command]
+fn get_ranking(state: State<'_, AppState>) -> Result<domain::RankingDocument, String> {
+    router::load_ranking(&state.ranking_path)
+}
+
+#[tauri::command]
+fn export_public_ranking(state: State<'_, AppState>) -> Result<domain::RankingDocument, String> {
+    let mut ranking = router::load_ranking(&state.ranking_path)?;
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::apply_local_votes(&db, &mut ranking)?;
+    ranking.source = "local-aggregate".to_owned();
+    ranking.updated_at = Utc::now().to_rfc3339();
+    Ok(ranking)
+}
+
+#[tauri::command]
+fn export_vote_aggregates(
+    state: State<'_, AppState>,
+) -> Result<Vec<storage::VoteAggregate>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::vote_aggregates(&db)
+}
+
+#[tauri::command]
+fn save_ranking(
+    mut ranking: domain::RankingDocument,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let task_types = [
+        "coding",
+        "design",
+        "image",
+        "reasoning",
+        "research",
+        "writing",
+        "other",
+    ];
+    if ranking.schema_version != 1
+        || ranking.entries.iter().any(|entry| {
+            !task_types.contains(&entry.task_type.as_str())
+                || !["openai", "ollama", "anthropic", "google", "xai"]
+                    .contains(&entry.provider_id.as_str())
+                || entry.model_id.trim().is_empty()
+                || !entry.score.is_finite()
+                || !(0.0..=1.0).contains(&entry.score)
+        })
+    {
+        return Err(
+            "Sprawdź typ zadania, dostawcę, nazwę modelu i wynik od 0 do 1.".to_owned(),
+        );
+    }
+    let now = Utc::now().to_rfc3339();
+    ranking.updated_at = now;
+    ranking.source = "local-edited".to_owned();
+    let json = serde_json::to_string_pretty(&ranking).map_err(|error| error.to_string())?;
+    std::fs::write(&state.ranking_path, json).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn list_available_models(state: State<'_, AppState>) -> Result<Vec<ModelOption>, String> {
+    let ranking = router::load_ranking(&state.ranking_path)?;
+    let url = state
+        .ollama_url
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let ollama = OllamaProvider::new(state.client.clone(), url);
+    let openai = OpenAiProvider::new(state.client.clone());
+    let local = ollama.list_models(None).await.unwrap_or_default();
+    let key = read_api_key("openai").ok().flatten();
+    let cloud = if let Some(key) = key.as_deref() {
+        openai.list_models(Some(key)).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let anthropic = AnthropicProvider::new(state.client.clone());
+    let gemini = GeminiProvider::new(state.client.clone());
+    let claude = if let Some(key) = read_api_key("anthropic").ok().flatten() {
+        anthropic.list_models(Some(&key)).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let google = if let Some(key) = read_api_key("google").ok().flatten() {
+        gemini.list_models(Some(&key)).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let grok = OpenAiProvider::grok(state.client.clone());
+    let xai = if let Some(key) = read_api_key("xai").ok().flatten() {
+        grok.list_models(Some(&key)).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut options = Vec::new();
+    if let Ok(models) = opencode::models().await {
+        options.extend(models.into_iter().map(|model_id| ModelOption {
+            provider_id: "opencode".into(), model_id, score: 0.0,
+        }));
+    }
+    for (provider, models) in [
+        ("ollama", local),
+        ("openai", cloud),
+        ("anthropic", claude),
+        ("google", google),
+        ("xai", xai),
+    ] {
+        for model in models {
+            let score = ranking
+                .entries
+                .iter()
+                .filter(|entry| entry.provider_id == provider && entry.model_id == model.0)
+                .map(|entry| entry.score)
+                .fold(0.0_f32, f32::max);
+            if provider == "openai"
+                && !model.0.starts_with("gpt-")
+                && !model.0.starts_with("chatgpt-")
+                && !model
+                    .0
+                    .strip_prefix('o')
+                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+                && !ranking
+                    .entries
+                    .iter()
+                    .any(|entry| entry.provider_id == provider && entry.model_id == model.0)
+            {
+                continue;
+            }
+            options.push(ModelOption {
+                provider_id: provider.to_owned(),
+                model_id: model.0,
+                score,
+            });
+        }
+    }
+    options.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.model_id.cmp(&b.model_id))
+    });
+    Ok(options)
+}
+
+struct ComparisonBranchInput<'a> {
+    model: ModelOption,
+    stopped: tokio::sync::watch::Receiver<bool>,
+    messages: Vec<ChatMessage>,
+    app: tauri::AppHandle,
+    chat_id: String,
+    comparison_id: String,
+    task_type: String,
+    local: &'a OllamaProvider,
+    cloud: &'a OpenAiProvider,
+    claude: &'a AnthropicProvider,
+    gemini: &'a GeminiProvider,
+    grok: &'a OpenAiProvider,
+    key: Option<&'a str>,
+    claude_key: Option<&'a str>,
+    gemini_key: Option<&'a str>,
+    grok_key: Option<&'a str>,
+}
+
+struct ComparisonSaveItem {
+    id: String,
+    provider_id: String,
+    model_id: String,
+    output: String,
+    total_tokens: u64,
+}
+
+async fn run_comparison_branch(
+    input: ComparisonBranchInput<'_>,
+) -> Result<Option<ComparisonSaveItem>, String> {
+    use futures_util::StreamExt;
+
+    let mut stopped = input.stopped;
+    let provider: &dyn Provider = match input.model.provider_id.as_str() {
+        "ollama" => input.local,
+        "openai" => input.cloud,
+        "anthropic" => input.claude,
+        "google" => input.gemini,
+        "xai" => input.grok,
+        _ => return Err("Nieznany dostawca.".to_owned()),
+    };
+    let provider_key = match input.model.provider_id.as_str() {
+        "openai" => input.key,
+        "anthropic" => input.claude_key,
+        "google" => input.gemini_key,
+        "xai" => input.grok_key,
+        _ => None,
+    };
+    let request = SendRequest {
+        model: ModelId(input.model.model_id.clone()),
+        messages: input.messages,
+        temperature: Some(0.7),
+    };
+    if *stopped.borrow() {
+        return Ok(None);
+    }
+    let response = tokio::select! {
+        _ = stopped.changed() => return Ok(None),
+        result = provider.send_task(request, provider_key, Duration::from_secs(180)) =>
+            result.map_err(|error| error.to_string())?,
+    };
+    let id = Uuid::new_v4().to_string();
+    let emit = |delta: String, done: bool| {
+        input.app.emit(
+            "chat:delta",
+            ChatDelta {
+                chat_id: input.chat_id.clone(),
+                message_id: id.clone(),
+                delta,
+                done,
+                model_id: Some(input.model.model_id.clone()),
+                task_type: Some(input.task_type.clone()),
+                reason: Some("Porównanie modeli".to_owned()),
+                comparison_id: Some(input.comparison_id.clone()),
+            },
+        )
+        .map_err(|error| error.to_string())
+    };
+    let mut stream = provider.read_response(response);
+    let mut output = String::new();
+    let (mut input_tokens, mut output_tokens) = (0u64, 0u64);
+    loop {
+        if *stopped.borrow() {
+            break;
+        }
+        let event = tokio::select! {
+            _ = stopped.changed() => break,
+            event = stream.next() => match event { Some(event) => event, None => break },
+        };
+        let event = event.map_err(|error| error.to_string())?;
+        if let Some(n) = event.input_tokens {
+            input_tokens = n;
+        }
+        if let Some(n) = event.output_tokens {
+            output_tokens = n;
+        }
+        if !event.delta.is_empty() {
+            output.push_str(&event.delta);
+            emit(event.delta, false)?;
+        }
+        if event.done {
+            break;
+        }
+    }
+    if output.is_empty() {
+        return Ok(None);
+    }
+    emit(String::new(), true)?;
+    Ok(Some(ComparisonSaveItem {
+        id,
+        provider_id: input.model.provider_id,
+        model_id: input.model.model_id,
+        output,
+        total_tokens: input_tokens.saturating_add(output_tokens),
+    }))
+}
+
+#[tauri::command]
+async fn compare_message(
+    chat_id: String,
+    content: String,
+    models: Vec<ModelOption>,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if models.iter().any(|model| model.provider_id == "opencode") {
+        return Err("OpenCode wybierz w zwykłym czacie. Porównanie nie jest obsługiwane.".into());
+    }
+    if models.len() != 2
+        || (models[0].provider_id == models[1].provider_id
+            && models[0].model_id == models[1].model_id)
+    {
+        return Err("Wybierz dwa różne modele.".to_owned());
+    }
+    let (_generation, stopped) = state.generations.begin(&chat_id)?;
+    let text = content.trim();
+    if text.is_empty() {
+        return Err("Wiadomość nie może być pusta.".to_owned());
+    }
+    let task_type = router::classify_task(text).to_owned();
+    let user = Message {
+        id: Uuid::new_v4().to_string(),
+        role: "user".to_owned(),
+        content: text.to_owned(),
+        model_id: None,
+        task_type: Some(task_type.clone()),
+        created_at: Utc::now().to_rfc3339(),
+        route_reason: None,
+    };
+    let (history, notes) = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::insert_message(&db, &user, &chat_id)?;
+        (
+            storage::get_messages(&db, &chat_id)?,
+            storage::chat_notes(&db, &chat_id)?,
+        )
+    };
+    let mut messages: Vec<ChatMessage> = history
+        .into_iter()
+        .filter(|message| !domain::is_generated_image(&message.content))
+        .map(|message| ChatMessage {
+            role: message.role,
+            content: message.content,
+        })
+        .collect();
+    if !notes.is_empty() {
+        messages.insert(
+            0,
+            ChatMessage {
+                role: "system".to_owned(),
+                content: format!(
+                    "Kontekst projektu:\n{}",
+                    notes
+                        .iter()
+                        .map(|note| note.content.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n\n")
+                ),
+            },
+        );
+    }
+    let url = state
+        .ollama_url
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let local = OllamaProvider::new(state.client.clone(), url);
+    let cloud = OpenAiProvider::new(state.client.clone());
+    let key = read_api_key("openai").ok().flatten();
+    let claude = AnthropicProvider::new(state.client.clone());
+    let gemini = GeminiProvider::new(state.client.clone());
+    let grok = OpenAiProvider::grok(state.client.clone());
+    let claude_key = read_api_key("anthropic").ok().flatten();
+    let gemini_key = read_api_key("google").ok().flatten();
+    let grok_key = read_api_key("xai").ok().flatten();
+    let comparison_id = Uuid::new_v4().to_string();
+
+    let first_input = ComparisonBranchInput {
+        model: models[0].clone(),
+        stopped: stopped.clone(),
+        messages: messages.clone(),
+        app: app.clone(),
+        chat_id: chat_id.clone(),
+        comparison_id: comparison_id.clone(),
+        task_type: task_type.clone(),
+        local: &local,
+        cloud: &cloud,
+        claude: &claude,
+        gemini: &gemini,
+        grok: &grok,
+        key: key.as_deref(),
+        claude_key: claude_key.as_deref(),
+        gemini_key: gemini_key.as_deref(),
+        grok_key: grok_key.as_deref(),
+    };
+    let second_input = ComparisonBranchInput {
+        model: models[1].clone(),
+        stopped,
+        messages,
+        app,
+        chat_id: chat_id.clone(),
+        comparison_id: comparison_id.clone(),
+        task_type: task_type.clone(),
+        local: &local,
+        cloud: &cloud,
+        claude: &claude,
+        gemini: &gemini,
+        grok: &grok,
+        key: key.as_deref(),
+        claude_key: claude_key.as_deref(),
+        gemini_key: gemini_key.as_deref(),
+        grok_key: grok_key.as_deref(),
+    };
+
+    let (first, second) = tokio::join!(
+        run_comparison_branch(first_input),
+        run_comparison_branch(second_input)
+    );
+    let first = first?;
+    let second = second?;
+
+    {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        for item in [first, second].into_iter().flatten() {
+            storage::record_model_request(&db, &item.provider_id, &item.model_id)?;
+            profile::record_usage(&db, item.total_tokens, 1)?;
+            storage::save_comparison_result(
+                &db,
+                &item.id,
+                &comparison_id,
+                &chat_id,
+                &item.provider_id,
+                &item.model_id,
+                &item.output,
+                &task_type,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn choose_comparison_winner(
+    comparison_id: String,
+    winner_id: String,
+    state: State<'_, AppState>,
+) -> Result<Message, String> {
+    let mut db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::select_comparison_winner(&mut db, &comparison_id, &winner_id)
+}
+
+#[tauri::command]
+fn save_api_key(provider_id: String, api_key: String) -> Result<(), String> {
+    if provider_id != "openai" {
+        return Err("W tej wersji dostępne jest zapisywanie klucza OpenAI.".to_owned());
+    }
+    if api_key.trim().is_empty() {
+        return Err("Klucz API nie może być pusty.".to_owned());
+    }
+    let entry = Entry::new(SERVICE_NAME, &provider_id).map_err(|error| error.to_string())?;
+    entry.set_password(api_key.trim()).map_err(|error| {
+        format!("Nie udało się zapisać klucza w Windows Credential Manager: {error}")
+    })
+}
+
+#[tauri::command]
+fn remove_api_key(provider_id: String) -> Result<(), String> {
+    if provider_id != "openai" {
+        return Ok(());
+    }
+    let entry = Entry::new(SERVICE_NAME, &provider_id).map_err(|error| error.to_string())?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!("Nie udało się usunąć klucza: {error}")),
+    }
+}
+
+#[tauri::command]
+fn get_ollama_url(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state
+        .ollama_url
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone())
+}
+
+#[tauri::command]
+fn save_ollama_url(base_url: String, state: State<'_, AppState>) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(base_url.trim())
+        .map_err(|error| format!("Nieprawidłowy adres Ollama: {error}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(
+            "Adres Ollama musi używać HTTP lub HTTPS i zawierać nazwę hosta.".to_owned(),
+        );
+    }
+    let url = base_url.trim().trim_end_matches('/').to_owned();
+    let mut current = state
+        .ollama_url
+        .lock()
+        .map_err(|error| error.to_string())?;
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::set_preference(&db, "ollama_url", &url)?;
+    *current = url;
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_provider_statuses(
+    state: State<'_, AppState>,
+) -> Result<Vec<ProviderStatus>, String> {
+    let ollama_url = state
+        .ollama_url
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let ollama = OllamaProvider::new(state.client.clone(), ollama_url.clone());
+    let ollama_status = match ollama.list_models(None).await {
+        Ok(models) => ProviderStatus {
+            id: "ollama".to_owned(),
+            name: "Ollama".to_owned(),
+            kind: "local".to_owned(),
+            connected: true,
+            detail: if models.is_empty() {
+                "Połączono · brak pobranych modeli".to_owned()
+            } else {
+                format!("{} modeli lokalnych", models.len())
+            },
+            remaining: Some(1.0),
+        },
+        Err(_) => ProviderStatus {
+            id: "ollama".to_owned(),
+            name: "Ollama".to_owned(),
+            kind: "local".to_owned(),
+            connected: false,
+            detail: ollama_url,
+            remaining: None,
+        },
+    };
+    let openai_key = read_api_key("openai").ok().flatten();
+    let openai_status = ProviderStatus {
+        id: "openai".to_owned(),
+        name: "OpenAI".to_owned(),
+        kind: "cloud".to_owned(),
+        connected: openai_key.is_some(),
+        detail: if openai_key.is_some() {
+            "Klucz zapisany lokalnie".to_owned()
+        } else {
+            "Klucz API niepodłączony".to_owned()
+        },
+        remaining: None,
+    };
+    let opencode_status = match opencode::models().await {
+        Ok(models) => ProviderStatus {
+            id: "opencode".into(), name: "OpenCode".into(), kind: "local".into(),
+            connected: !models.is_empty(), detail: format!("{} modeli OpenCode", models.len()), remaining: None,
+        },
+        Err(error) => ProviderStatus {
+            id: "opencode".into(), name: "OpenCode".into(), kind: "local".into(),
+            connected: false, detail: error, remaining: None,
+        },
+    };
+    Ok(vec![
+        ollama_status,
+        opencode_status,
+        openai_status,
+        cloud_status("anthropic", "Claude"),
+        cloud_status("google", "Gemini"),
+        cloud_status("xai", "Grok"),
+    ])
+}
+
+fn cloud_status(id: &str, name: &str) -> ProviderStatus {
+    let connected = read_api_key(id).ok().flatten().is_some();
+    ProviderStatus {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        kind: "cloud".to_owned(),
+        connected,
+        detail: if connected {
+            "Klucz zapisany lokalnie"
+        } else {
+            "Klucz API niepodłączony"
+        }
+        .to_owned(),
+        remaining: None,
+    }
+}
+
+#[tauri::command]
+fn run_router_review(
+    state: State<'_, AppState>,
+) -> Result<Vec<router::RegressionResult>, String> {
+    router::run_regressions(&router::load_ranking(&state.ranking_path)?)
+}
+
+#[tauri::command]
+fn get_release_review(
+    state: State<'_, AppState>,
+) -> Result<Option<domain::ReleaseReview>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::get_preference(&db, "release_review")?
+        .map(|json| serde_json::from_str(&json).map_err(|error| error.to_string()))
+        .transpose()
+}
+
+#[tauri::command]
+fn save_release_review(
+    review: domain::ReleaseReview,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if review.testers.len() != 5
+        || review
+            .testers
+            .iter()
+            .any(|tester| !["pending", "pass", "fail"].contains(&tester.outcome.as_str()))
+    {
+        return Err("Przegląd wymaga pięciu poprawnych wyników testerów.".to_owned());
+    }
+    let json = serde_json::to_string(&review).map_err(|error| error.to_string())?;
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::set_preference(&db, "release_review", &json)
+}
+
+#[tauri::command]
+async fn generate_image(
+    chat_id: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Result<Option<Message>, String> {
+    let (_generation, mut stopped) = state.generations.begin(&chat_id)?;
+    let prompt = content.trim();
+    if prompt.is_empty() {
+        return Err("Opisz obraz, który chcesz utworzyć.".to_owned());
+    }
+    let key = read_api_key("google")?.ok_or("Połącz Gemini w ustawieniach dostawców.")?;
+    let provider = GeminiProvider::new(state.client.clone());
+    let available = tokio::select! {
+        _ = stopped.changed() => return Ok(None),
+        result = provider.list_models(Some(&key)) => result.map_err(|error| error.to_string())?,
+    };
+    let ranking = router::load_ranking(&state.ranking_path)?;
+    let budgets = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::model_budgets(&db)?
+    };
+    let entry = router::entries_for_task(&ranking, "image")
+        .into_iter()
+        .find(|entry| {
+            entry.provider_id == "google"
+                && available.iter().any(|model| model.0 == entry.model_id)
+                && !budgets.iter().any(|budget| {
+                    budget.provider_id == "google"
+                        && budget.model_id == entry.model_id
+                        && !router::has_budget(budget.used_today, budget.daily_requests)
+                })
+        })
+        .ok_or("Dodaj dostępny model obrazowy Gemini do rankingu Grafika i sprawdź jego limit.")?;
+    let user = Message {
+        id: Uuid::new_v4().to_string(),
+        role: "user".to_owned(),
+        content: prompt.to_owned(),
+        model_id: None,
+        task_type: Some("image".to_owned()),
+        created_at: Utc::now().to_rfc3339(),
+        route_reason: None,
+    };
+    {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::insert_message(&db, &user, &chat_id)?;
+    }
+    if *stopped.borrow() {
+        return Ok(None);
+    }
+    let image = tokio::select! {
+        _ = stopped.changed() => return Ok(None),
+        result = provider.generate_image(&entry.model_id, prompt, &key) => result.map_err(|error| error.to_string())?,
+    };
+    let message = Message {
+        id: Uuid::new_v4().to_string(),
+        role: "assistant".to_owned(),
+        content: format!("{}{}", domain::IMAGE_MESSAGE_PREFIX, image),
+        model_id: Some(entry.model_id.clone()),
+        task_type: Some("image".to_owned()),
+        created_at: Utc::now().to_rfc3339(),
+        route_reason: Some(format!(
+            "Najwyżej oceniony dostępny model obrazowy Gemini · wynik {:.2}",
+            entry.score
+        )),
+    };
+    {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::record_model_request(&db, "google", &entry.model_id)?;
+        storage::update_assistant_message(&db, &message, &chat_id)?;
+        profile::record_usage(&db, 0, 1)?;
+    }
+    Ok(Some(message))
+}
+
+#[tauri::command]
+fn stop_generation(chat_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.generations.stop(&chat_id)
+}
+
+#[tauri::command]
+async fn send_message(
+    chat_id: String,
+    content: String,
+    model: Option<ModelOption>,
+    role_id: Option<String>,
+    mcp_server_ids: Option<Vec<String>>,
+    include_project_context: Option<bool>,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let (_generation, mut stopped) = state.generations.begin(&chat_id)?;
+    let text = content.trim();
+    if text.is_empty() {
+        return Err("Wiadomość nie może być pusta.".to_owned());
+    }
+    let task_type = router::classify_task(text).to_owned();
+    let user_message = Message {
+        id: Uuid::new_v4().to_string(),
+        role: "user".to_owned(),
+        content: text.to_owned(),
+        model_id: None,
+        task_type: Some(task_type.clone()),
+        created_at: Utc::now().to_rfc3339(),
+        route_reason: None,
+    };
+    {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::insert_message(&db, &user_message, &chat_id)?;
+    }
+
+    let mut ranking = router::load_ranking(&state.ranking_path)
+        .map_err(|error| format!("Nie można wczytać rankingu lokalnego: {error}"))?;
+    {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::apply_local_votes(&db, &mut ranking)?;
+    }
+    let role = if let Some(id) = role_id {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::list_roles(&db)?
+            .into_iter()
+            .find(|role| role.id == id)
+    } else {
+        None
+    };
+    let role_choice = role.as_ref().and_then(|role| {
+        Some(ModelOption {
+            provider_id: role.provider_id.clone()?,
+            model_id: role.model_id.clone()?,
+            score: 0.0,
+        })
+    });
+    let model = model.or(role_choice);
+    if let Some(choice) = model.as_ref().filter(|choice| choice.provider_id == "opencode") {
+        let available = opencode::models().await?;
+        if !available.contains(&choice.model_id) { return Err("Model OpenCode jest niedostępny.".into()); }
+        let (history, notes) = {
+            let db = state.db.lock().map_err(|e| e.to_string())?;
+            (storage::get_messages(&db, &chat_id)?, storage::chat_notes(&db, &chat_id)?)
+        };
+        let mut prompt = String::new();
+        if let Some(role) = role.as_ref() { prompt.push_str(&role.instruction); prompt.push_str("\n\n"); }
+        for note in notes { prompt.push_str(&note.content); prompt.push_str("\n\n"); }
+        for message in history.into_iter().filter(|m| !domain::is_generated_image(&m.content)) {
+            prompt.push_str(&message.role); prompt.push_str(": "); prompt.push_str(&message.content); prompt.push_str("\n");
+        }
+        let id = Uuid::new_v4().to_string();
+        let delta = |text: String, done: bool| app.emit("chat:delta", ChatDelta {
+            chat_id: chat_id.clone(), message_id: id.clone(), delta: text, done,
+            model_id: Some(choice.model_id.clone()), task_type: Some(task_type.clone()),
+            reason: Some("OpenCode · tryb planowania".into()), comparison_id: None,
+        }).map_err(|e| e.to_string());
+        delta(String::new(), false)?;
+        let (output, tokens) = opencode::generate(&choice.model_id, &prompt, &mut stopped, |text| delta(text.to_owned(), false)).await?;
+        let message = Message {
+            id: id.clone(), role: "assistant".into(), content: output, model_id: Some(choice.model_id.clone()),
+            task_type: Some(task_type.clone()), created_at: Utc::now().to_rfc3339(),
+            route_reason: Some("OpenCode · tryb planowania".into()),
+        };
+        {
+            let db = state.db.lock().map_err(|e| e.to_string())?;
+            storage::update_assistant_message(&db, &message, &chat_id)?;
+            storage::record_model_request(&db, "opencode", &choice.model_id)?;
+            profile::record_usage(&db, tokens, 1)?;
+        }
+        delta(String::new(), true)?;
+        return Ok(());
+    }
+    let manual_entry = model.as_ref().map(|choice| domain::RankingEntry {
+        task_type: task_type.clone(),
+        provider_id: choice.provider_id.clone(),
+        model_id: choice.model_id.clone(),
+        score: choice.score,
+        sample_count: 0,
+        updated_at: ranking.updated_at.clone(),
+        source_url: None,
+        source_label: None,
+    });
+    let ranked = if let Some(entry) = manual_entry.as_ref() {
+        vec![entry]
+    } else {
+        router::entries_for_task(&ranking, &task_type)
+    };
+    let ollama_url = state
+        .ollama_url
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let ollama = OllamaProvider::new(state.client.clone(), ollama_url);
+    let openai = OpenAiProvider::new(state.client.clone());
+    let claude = AnthropicProvider::new(state.client.clone());
+    let gemini = GeminiProvider::new(state.client.clone());
+    let grok = OpenAiProvider::grok(state.client.clone());
+    let openai_key = read_api_key("openai").ok().flatten();
+    let claude_key = read_api_key("anthropic").ok().flatten();
+    let gemini_key = read_api_key("google").ok().flatten();
+    let grok_key = read_api_key("xai").ok().flatten();
+    let mut ollama_models = None;
+    let mut openai_models = None;
+    let mut claude_models = None;
+    let mut gemini_models = None;
+    let mut grok_models = None;
+    let mut candidates: Vec<(f32, String, String, Option<String>)> = Vec::new();
+
+    for entry in ranked {
+        if model
+            .as_ref()
+            .is_some_and(|choice| choice.provider_id != entry.provider_id || choice.model_id != entry.model_id)
+        {
+            continue;
+        }
+        match entry.provider_id.as_str() {
+            "ollama" => {
+                if ollama_models.is_none() {
+                    ollama_models = ollama.list_models(None).await.ok();
+                }
+                if ollama_models
+                    .as_ref()
+                    .is_some_and(|models| models.iter().any(|model| model.0 == entry.model_id))
+                {
+                    candidates.push((
+                        entry.score,
+                        "ollama".to_owned(),
+                        entry.model_id.clone(),
+                        None,
+                    ));
+                }
+            }
+            "openai" => {
+                if let Some(key) = openai_key.as_deref() {
+                    if openai_models.is_none() {
+                        openai_models = openai.list_models(Some(key)).await.ok();
+                    }
+                    if openai_models
+                        .as_ref()
+                        .is_some_and(|models| models.iter().any(|model| model.0 == entry.model_id))
+                    {
+                        candidates.push((
+                            entry.score,
+                            "openai".to_owned(),
+                            entry.model_id.clone(),
+                            Some(key.to_owned()),
+                        ));
+                    }
+                }
+            }
+            "anthropic" => {
+                if let Some(key) = claude_key.as_deref() {
+                    if claude_models.is_none() {
+                        claude_models = claude.list_models(Some(key)).await.ok();
+                    }
+                    if claude_models
+                        .as_ref()
+                        .is_some_and(|models| models.iter().any(|model| model.0 == entry.model_id))
+                    {
+                        candidates.push((
+                            entry.score,
+                            "anthropic".to_owned(),
+                            entry.model_id.clone(),
+                            Some(key.to_owned()),
+                        ));
+                    }
+                }
+            }
+            "google" => {
+                if let Some(key) = gemini_key.as_deref() {
+                    if gemini_models.is_none() {
+                        gemini_models = gemini.list_models(Some(key)).await.ok();
+                    }
+                    if gemini_models
+                        .as_ref()
+                        .is_some_and(|models| models.iter().any(|model| model.0 == entry.model_id))
+                    {
+                        candidates.push((
+                            entry.score,
+                            "google".to_owned(),
+                            entry.model_id.clone(),
+                            Some(key.to_owned()),
+                        ));
+                    }
+                }
+            }
+            "xai" => {
+                if let Some(key) = grok_key.as_deref() {
+                    if grok_models.is_none() {
+                        grok_models = grok.list_models(Some(key)).await.ok();
+                    }
+                    if grok_models
+                        .as_ref()
+                        .is_some_and(|models| models.iter().any(|model| model.0 == entry.model_id))
+                    {
+                        candidates.push((
+                            entry.score,
+                            "xai".to_owned(),
+                            entry.model_id.clone(),
+                            Some(key.to_owned()),
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let budgets = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::model_budgets(&db)?
+    };
+    if model.is_none() {
+        candidates.retain(|candidate| {
+            !budgets.iter().any(|budget| {
+                budget.provider_id == candidate.1
+                    && budget.model_id == candidate.2
+                    && !router::has_budget(budget.used_today, budget.daily_requests)
+            })
+        });
+    }
+    let quality_leader = candidates
+        .iter()
+        .max_by(|left, right| left.0.total_cmp(&right.0))
+        .map(|candidate| (candidate.1.clone(), candidate.2.clone()));
+    let adjusted = |candidate: &(f32, String, String, Option<String>)| {
+        let budget = budgets
+            .iter()
+            .find(|budget| budget.provider_id == candidate.1 && budget.model_id == candidate.2);
+        router::budget_adjusted_score(
+            candidate.0,
+            &task_type,
+            budget.map_or(0, |budget| budget.used_today),
+            budget.and_then(|budget| budget.daily_requests),
+        )
+    };
+    if model.is_none() {
+        candidates.sort_by(|left, right| adjusted(right).total_cmp(&adjusted(left)));
+    }
+    let budget_preferred = candidates
+        .first()
+        .map(|candidate| (candidate.1.clone(), candidate.2.clone()));
+    if candidates.is_empty() {
+        return Err(if openai_key.is_none() && ollama_models.is_none() {
+            "Podłącz klucz OpenAI albo uruchom Ollama i pobierz model z rankingu.".to_owned()
+        } else {
+            "Nie znaleziono dostępnego modelu z wpisem dla tego typu zadania. Sprawdź lokalny ranking i pobrane modele.".to_owned()
+        });
+    }
+
+    let history = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::get_messages(&db, &chat_id)?
+    };
+    let notes = {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        if include_project_context.unwrap_or(true) {
+            storage::chat_notes(&db, &chat_id)?
+        } else {
+            Vec::new()
+        }
+    };
+    let mut messages: Vec<ChatMessage> = history
+        .into_iter()
+        .filter(|message| !domain::is_generated_image(&message.content))
+        .map(|message| ChatMessage {
+            role: message.role,
+            content: message.content,
+        })
+        .collect();
+    if !notes.is_empty() {
+        let context = notes
+            .iter()
+            .map(|note| note.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        messages.insert(
+            0,
+            ChatMessage {
+                role: "system".to_owned(),
+                content: format!("Kontekst projektu:\n{context}"),
+            },
+        );
+    }
+    if let Some(role) = role {
+        messages.insert(
+            0,
+            ChatMessage {
+                role: "system".to_owned(),
+                content: role.instruction,
+            },
+        );
+    }
+    if let Some(ids) = mcp_server_ids.filter(|ids| !ids.is_empty()) {
+        let servers = {
+            let db = state.db.lock().map_err(|error| error.to_string())?;
+            storage::list_mcp_servers(&db)?
+                .into_iter()
+                .filter(|server| ids.contains(&server.id))
+                .collect::<Vec<_>>()
+        };
+        let mut catalogs = Vec::new();
+        for server in servers {
+            let tools = mcp::request(server.url, None).await?;
+            catalogs.push(serde_json::json!({
+                "serverId": server.id,
+                "server": server.name,
+                "tools": tools
+            }));
+        }
+        if !catalogs.is_empty() {
+            messages.insert(
+                0,
+                ChatMessage {
+                    role: "system".to_owned(),
+                    content: format!(
+                        "Katalogi MCP wybrane przez użytkownika. Gdy potrzebujesz narzędzia, zaproponuj wywołanie w bloku kodu oznaczonym mcp-call z obiektem JSON zawierającym serverId, name i arguments. Użytkownik może zatwierdzić wywołanie w interfejsie. Nie twierdź, że narzędzie zostało wywołane. Dane katalogów: {}",
+                        serde_json::Value::Array(catalogs)
+                    ),
+                },
+            );
+        }
+    }
+    use futures_util::StreamExt;
+    let mut selected: Option<(f32, String, String, providers::ProviderStream, String)> = None;
+    let mut last_error = String::new();
+    for candidate in candidates {
+        let request = SendRequest {
+            model: ModelId(candidate.2.clone()),
+            messages: messages.clone(),
+            temperature: Some(0.7),
+        };
+        if *stopped.borrow() {
+            return Ok(());
+        }
+        let response = tokio::select! {
+            _ = stopped.changed() => return Ok(()),
+            response = async {
+                match candidate.1.as_str() {
+                    "ollama" => ollama.send_task(request, None, Duration::from_secs(180)).await,
+                    "openai" => openai.send_task(request, candidate.3.as_deref(), Duration::from_secs(180)).await,
+                    "anthropic" => claude.send_task(request, candidate.3.as_deref(), Duration::from_secs(180)).await,
+                    "google" => gemini.send_task(request, candidate.3.as_deref(), Duration::from_secs(180)).await,
+                    "xai" => grok.send_task(request, candidate.3.as_deref(), Duration::from_secs(180)).await,
+                    _ => unreachable!(),
+                }
+            } => response,
+        };
+        let response = match response {
+            Ok(response) => response,
+            Err(error) => {
+                last_error = error.to_string();
+                continue;
+            }
+        };
+        {
+            let db = state.db.lock().map_err(|error| error.to_string())?;
+            storage::record_model_request(&db, &candidate.1, &candidate.2)?;
+        }
+        let stream = match candidate.1.as_str() {
+            "ollama" => ollama.read_response(response),
+            "openai" => openai.read_response(response),
+            "anthropic" => claude.read_response(response),
+            "google" => gemini.read_response(response),
+            "xai" => grok.read_response(response),
+            _ => continue,
+        };
+        let first = tokio::select! {
+            _ = stopped.changed() => return Ok(()),
+            first = providers::first_text(stream) => first,
+        };
+        match first {
+            Ok((first, stream)) => {
+                selected = Some((candidate.0, candidate.1, candidate.2, stream, first));
+                break;
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    let Some((score, provider_id, model_id, mut stream, first)) = selected else {
+        return Err(format!(
+            "Żaden dostępny model nie przyjął zadania. {last_error}"
+        ));
+    };
+    let budget_note = budgets
+        .iter()
+        .find(|budget| budget.provider_id == provider_id && budget.model_id == model_id)
+        .and_then(|budget| {
+            budget
+                .daily_requests
+                .map(|limit| format!("limit lokalny {}/{} żądań dzisiaj", budget.used_today + 1, limit))
+        })
+        .unwrap_or_else(|| "limit API niedostępny".to_owned());
+    let mut reason = if model.is_some() {
+        format!("Wybór ręczny · {provider_id} · {budget_note}")
+    } else {
+        format!(
+            "Ranking i dostępny zapas limitu · {provider_id} · wynik jakości {:.2} · {budget_note}",
+            score
+        )
+    };
+    if model.is_none()
+        && budget_preferred
+            .as_ref()
+            .is_some_and(|choice| choice.0 == provider_id && choice.1 == model_id)
+    {
+        if let Some((leader_provider, leader)) =
+            quality_leader.filter(|choice| choice.0 != provider_id || choice.1 != model_id)
+        {
+            reason.push_str(&format!(" · zachowano jedno żądanie modelu {leader}"));
+            let leader_cost = budgets
+                .iter()
+                .find(|budget| budget.provider_id == leader_provider && budget.model_id == leader)
+                .and_then(|budget| budget.cost_per_request_pln);
+            let selected_cost = budgets
+                .iter()
+                .find(|budget| budget.provider_id == provider_id && budget.model_id == model_id)
+                .and_then(|budget| budget.cost_per_request_pln);
+            if let (Some(leader_cost), Some(selected_cost)) = (leader_cost, selected_cost) {
+                let saving = (leader_cost - selected_cost).max(0.0);
+                let db = state.db.lock().map_err(|error| error.to_string())?;
+                storage::record_savings(&db, saving)?;
+                if saving > 0.0 {
+                    reason.push_str(&format!(" · szacunek {saving:.2} zł"));
+                }
+            }
+        }
+    }
+    let assistant_id = Uuid::new_v4().to_string();
+    app.emit(
+        "chat:delta",
+        ChatDelta {
+            chat_id: chat_id.clone(),
+            message_id: assistant_id.clone(),
+            delta: String::new(),
+            done: false,
+            model_id: Some(model_id.clone()),
+            task_type: Some(task_type.clone()),
+            reason: Some(reason.clone()),
+            comparison_id: None,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    let mut content = first.clone();
+    app.emit(
+        "chat:delta",
+        ChatDelta {
+            chat_id: chat_id.clone(),
+            message_id: assistant_id.clone(),
+            delta: first,
+            done: false,
+            model_id: None,
+            task_type: None,
+            reason: None,
+            comparison_id: None,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    let (mut input_tokens, mut output_tokens) = (0u64, 0u64);
+    let mut stream_error = None;
+    let mut cancelled = false;
+    loop {
+        if *stopped.borrow() {
+            cancelled = true;
+            break;
+        }
+        let event = tokio::select! {
+            _ = stopped.changed() => { cancelled = true; break; },
+            event = stream.next() => match event { Some(event) => event, None => break },
+        };
+        let event = match event {
+            Ok(event) => event,
+            Err(error) => {
+                stream_error = Some(error.to_string());
+                break;
+            }
+        };
+        if let Some(n) = event.input_tokens {
+            input_tokens = n;
+        }
+        if let Some(n) = event.output_tokens {
+            output_tokens = n;
+        }
+        if !event.delta.is_empty() {
+            content.push_str(&event.delta);
+            app.emit(
+                "chat:delta",
+                ChatDelta {
+                    chat_id: chat_id.clone(),
+                    message_id: assistant_id.clone(),
+                    delta: event.delta,
+                    done: false,
+                    model_id: None,
+                    task_type: None,
+                    reason: None,
+                    comparison_id: None,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        if event.done {
+            break;
+        }
+    }
+    let reason = if cancelled {
+        format!("{reason} · zatrzymano przez użytkownika")
+    } else if stream_error.is_some() {
+        format!("{reason} · odpowiedź przerwana")
+    } else {
+        reason
+    };
+    let final_message = Message {
+        id: assistant_id.clone(),
+        role: "assistant".to_owned(),
+        content,
+        model_id: Some(model_id.clone()),
+        task_type: Some(task_type.clone()),
+        created_at: Utc::now().to_rfc3339(),
+        route_reason: Some(reason.clone()),
+    };
+    {
+        let db = state.db.lock().map_err(|error| error.to_string())?;
+        storage::update_assistant_message(&db, &final_message, &chat_id)?;
+        if !final_message.content.is_empty() {
+            profile::record_usage(&db, input_tokens.saturating_add(output_tokens), 1)?;
+        }
+    }
+    app.emit(
+        "chat:delta",
+        ChatDelta {
+            chat_id,
+            message_id: assistant_id,
+            delta: String::new(),
+            done: true,
+            model_id: Some(model_id),
+            task_type: Some(task_type),
+            reason: Some(reason),
+            comparison_id: None,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    if let Some(error) = stream_error {
+        return Err(format!("Zapisano niepełną odpowiedź. {error}"));
+    }
+    Ok(())
+}
+
+fn read_api_key(provider_id: &str) -> Result<Option<String>, String> {
+    let entry = Entry::new(SERVICE_NAME, provider_id).map_err(|error| error.to_string())?;
+    match entry.get_password() {
+        Ok(password) => Ok(Some(password)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+fn get_profile_stats(state: State<'_, AppState>) -> Result<profile::Stats, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    profile::stats(&db, chrono::Local::now().date_naive())
+}
+
+#[tauri::command]
+fn get_activity_heatmap(state: State<'_, AppState>) -> Result<Vec<profile::Day>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    profile::heatmap(&db, chrono::Local::now().date_naive())
+}
+
+#[tauri::command]
+fn get_profile(state: State<'_, AppState>) -> Result<profile::Profile, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    profile::load(&db, "profile")
+}
+
+#[tauri::command]
+fn update_profile(
+    mut profile: profile::Profile,
+    state: State<'_, AppState>,
+) -> Result<profile::Profile, String> {
+    profile.name = profile.name.trim().chars().take(60).collect();
+    profile.initials = profile.initials.trim().chars().take(3).collect();
+    if profile.name.is_empty()
+        || profile.initials.is_empty()
+        || profile.color.len() != 7
+        || !profile.color.starts_with('#')
+        || !profile.color.as_bytes()[1..]
+            .iter()
+            .all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("Podaj nazwę, inicjały i prawidłowy kolor.".into());
+    }
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    profile::save(&db, "profile", &profile)?;
+    Ok(profile)
+}
+
+#[tauri::command]
+fn get_update_preferences(
+    state: State<'_, AppState>,
+) -> Result<profile::UpdatePreferences, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    profile::load(&db, "update_preferences")
+}
+
+#[tauri::command]
+fn save_update_preferences(
+    preferences: profile::UpdatePreferences,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    profile::save(&db, "update_preferences", &preferences)
+}
+
+#[tauri::command]
+fn check_for_updates() -> Result<String, String> {
+    Err("Sprawdzanie aktualizacji nie jest skonfigurowane w tym wydaniu.".into())
+}
+
+#[tauri::command]
+fn install_update_when_idle() -> Result<(), String> {
+    Err("Brak pobranej aktualizacji do zainstalowania.".into())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let app_data = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&app_data)?;
+            let database = storage::open_database(&app_data.join("smartrouter.sqlite3"))
+                .map_err(std::io::Error::other)?;
+            let ranking_path = app_data.join("ranking.v1.json");
+            if !ranking_path.exists() {
+                let resource_path = app
+                    .path()
+                    .resource_dir()
+                    .ok()
+                    .map(|path| path.join("resources").join("ranking.v1.json"));
+                if let Some(resource_path) = resource_path.filter(|path| path.exists()) {
+                    std::fs::copy(resource_path, &ranking_path)?;
+                } else {
+                    std::fs::write(
+                        &ranking_path,
+                        include_str!("../resources/ranking.v1.json"),
+                    )?;
+                }
+            }
+            let ollama_url = storage::get_preference(&database, "ollama_url")
+                .map_err(std::io::Error::other)?
+                .unwrap_or_else(|| "http://localhost:11434".to_owned());
+            app.manage(AppState::new(database, ranking_path, ollama_url));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_chats,
+            search_chats,
+            create_chat,
+            rename_chat,
+            delete_chat,
+            get_messages,
+            save_api_key,
+            remove_api_key,
+            get_ollama_url,
+            save_ollama_url,
+            get_provider_statuses,
+            send_message,
+            stop_generation,
+            generate_image,
+            run_router_review,
+            get_release_review,
+            save_release_review,
+            list_notes,
+            add_note,
+            delete_note,
+            list_spaces,
+            create_space,
+            get_chat_space,
+            assign_chat_space,
+            list_available_models,
+            compare_message,
+            choose_comparison_winner,
+            list_roles,
+            save_role,
+            delete_role,
+            list_teams,
+            save_team,
+            delete_team,
+            import_team,
+            get_ranking,
+            export_public_ranking,
+            export_vote_aggregates,
+            save_ranking,
+            list_model_budgets,
+            save_model_budget,
+            get_usage_summary,
+            get_profile_stats,
+            get_activity_heatmap,
+            get_profile,
+            update_profile,
+            get_update_preferences,
+            save_update_preferences,
+            check_for_updates,
+            install_update_when_idle,
+            list_mcp_servers,
+            save_mcp_server,
+            delete_mcp_server,
+            mcp_tools,
+            mcp_call
+        ])
+        .run(tauri::generate_context!())
+        .expect("SmartRouter failed to start");
+}

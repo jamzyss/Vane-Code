@@ -1,0 +1,45 @@
+name: Windows packages
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version matching package.json and Cargo.toml
+        required: true
+        default: '0.2.0'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check release versions
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: ./scripts/check-release-version.ps1 -Version $env:PACKAGE_VERSION
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --no-bundle
+      - name: Install packaging tool
+        run: choco install nsis -y
+      - name: Create packages
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          ./scripts/package-windows.ps1 -Version $env:PACKAGE_VERSION -Makensis 'C:\Program Files (x86)\NSIS\makensis.exe'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartRouter-Windows
+          path: artifacts/*.exe
+          if-no-files-found: error

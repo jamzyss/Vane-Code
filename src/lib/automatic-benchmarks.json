@@ -1,0 +1,9 @@
+[
+  {"task_type":"coding","prompt":"Dla tablicy liczb [3,1,3,2,1] wyznacz wynik funkcji usuwającej duplikaty i sortującej rosnąco. Zwróć wyłącznie JSON z polem numbers.","expected":{"numbers":[1,2,3]}},
+  {"task_type":"design","prompt":"Ułóż elementy formularza logowania w kolejności od góry: tytuł, pole e-mail, pole hasła, przycisk. Zwróć wyłącznie JSON z polem elements, używając dokładnie podanych nazw.","expected":{"elements":["tytuł","pole e-mail","pole hasła","przycisk"]}},
+  {"task_type":"image","prompt":"Opis ilustracji ma parametry: tło niebieskie, obiekt kubek, światło miękkie. Zwróć wyłącznie JSON z polami background, object, light i wartościami po polsku.","expected":{"background":"niebieskie","object":"kubek","light":"miękkie"}},
+  {"task_type":"reasoning","prompt":"Są 3 pudełka po 4 jabłka. Dwa jabłka zjedzono. Zwróć wyłącznie JSON z polem remaining zawierającym liczbę pozostałych jabłek.","expected":{"remaining":10}},
+  {"task_type":"research","prompt":"Dane źródłowe: grupa A liczy 12 osób, grupa B 18 osób. Zwróć wyłącznie JSON z polami groupA i groupB zawierającymi liczebności.","expected":{"groupA":12,"groupB":18}},
+  {"task_type":"writing","prompt":"Popraw literówkę w zdaniu „Dziękuję za wiadmość.” Zwróć wyłącznie JSON z polem sentence zawierającym poprawione zdanie.","expected":{"sentence":"Dziękuję za wiadomość."}},
+  {"task_type":"other","prompt":"Uporządkuj alfabetycznie słowa cedr, brzoza, dąb, klon. Zwróć wyłącznie JSON z polem words.","expected":{"words":["brzoza","cedr","dąb","klon"]}}
+]

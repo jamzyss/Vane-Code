@@ -1,0 +1,11 @@
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import ts from "typescript";
+const source = await readFile(new URL("../src/lib/teamTemplate.ts", import.meta.url), "utf8");
+const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { makeTeamTemplate, parseTeamTemplate } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const template = makeTeamTemplate(" Zespół ", [{ id: "local", name: "Rola", instruction: "Napisz opis", modelId: "local-model" }]);
+assert.deepEqual(parseTeamTemplate(JSON.stringify(template)), { version: 1, name: "Zespół", roles: [{ name: "Rola", instruction: "Napisz opis" }] });
+assert.throws(() => parseTeamTemplate('{"version":2,"name":"X","roles":[]}'));
+assert.throws(() => parseTeamTemplate('{"version":1,"name":"X","roles":[{"name":"","instruction":"x"}]}'));
+console.log("Testy szablonów zespołów przeszły.");

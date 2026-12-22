@@ -1,0 +1,58 @@
+[
+  {
+    "prompt": "Napisz funkcję w Rust",
+    "task": "coding",
+    "available": ["ollama:qwen2.5-coder:14b", "ollama:qwen2.5-coder:7b"],
+    "exhausted": [],
+    "expected": "ollama:qwen2.5-coder:14b"
+  },
+  {
+    "prompt": "Napisz funkcję w Rust",
+    "task": "coding",
+    "available": ["ollama:qwen2.5-coder:14b", "ollama:qwen2.5-coder:7b"],
+    "exhausted": ["ollama:qwen2.5-coder:14b"],
+    "expected": "ollama:qwen2.5-coder:7b"
+  },
+  {
+    "prompt": "Zaprojektuj interfejs aplikacji",
+    "task": "design",
+    "available": ["openai:gpt-4.1", "ollama:llama3.2:latest"],
+    "exhausted": [],
+    "expected": "openai:gpt-4.1"
+  },
+  {
+    "prompt": "Przygotuj ilustrację",
+    "task": "image",
+    "available": ["openai:gpt-4.1"],
+    "exhausted": [],
+    "expected": "openai:gpt-4.1"
+  },
+  {
+    "prompt": "Rozumowanie krok po kroku",
+    "task": "reasoning",
+    "available": ["openai:o3-mini", "ollama:deepseek-r1:8b"],
+    "exhausted": ["openai:o3-mini"],
+    "expected": "ollama:deepseek-r1:8b"
+  },
+  {
+    "prompt": "Zbadaj źródła",
+    "task": "research",
+    "available": ["ollama:llama3.2:latest"],
+    "exhausted": [],
+    "expected": "ollama:llama3.2:latest"
+  },
+  {
+    "prompt": "Napisz mail do zespołu",
+    "task": "writing",
+    "available": ["openai:gpt-4.1-mini"],
+    "exhausted": [],
+    "expected": "openai:gpt-4.1-mini"
+  },
+  {
+    "prompt": "Dzień dobry",
+    "task": "other",
+    "available": [],
+    "exhausted": [],
+    "expected": null
+  }
+]

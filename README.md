@@ -1,0 +1,140 @@
+# SmartRouter
+
+Lokalna aplikacja desktopowa do rozmów z modelami AI. Interfejs działa w React, a aplikacja Windows korzysta z Tauri i Rust.
+
+## Uruchomienie interfejsu
+
+Zainstaluj Node.js 24 i pnpm 11, a następnie uruchom w katalogu projektu
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Otwórz `http://127.0.0.1:1420`. Przeglądarka pokazuje podgląd interfejsu. Rozmowy z modelami i trwały zapis wymagają aplikacji desktopowej.
+
+## Aplikacja Windows
+
+Po przygotowaniu narzędzi do budowania aplikacji Tauri dla Windows uruchom
+
+```powershell
+pnpm tauri dev
+```
+
+Ollama domyślnie działa pod adresem `http://localhost:11434`. Interfejs dostawców obejmuje OpenAI, Claude, Gemini i Grok. W rankingu można dodać modele dostawcy bez oceny benchmarkowej. Router korzysta z modeli dostępnych u dostawcy i wpisanych do rankingu dla danego zadania. Wpisy początkowe są przykładowymi ocenami i można je zmienić w widoku rankingu.
+
+## Funkcje
+
+- Historia rozmów w lokalnej bazie SQLite i strumieniowanie odpowiedzi.
+- Automatyczna klasyfikacja zadania, wybór modelu i ręczny wybór dla kolejnej wiadomości.
+- Porównanie dwóch odpowiedzi i zapis wybranej odpowiedzi w rozmowie.
+- Notatki projektu dołączane do rozmów i role agentów z własnymi instrukcjami.
+- Sekwencyjna praca wybranych ról w jednej rozmowie. Kolejność wynika z kolejności zaznaczenia ról.
+- Edycja lokalnego rankingu oraz statyczna strona `ranking.html` w wyniku budowania interfejsu.
+- Dzienne limity żądań dla modeli i podsumowanie lokalnego użycia. Router pomija modele po wykorzystaniu 90% ustawionego limitu. Przy pisaniu i prostych zadaniach mocniej uwzględnia pozostały zapas.
+- Zarządzanie historią rozmów, w tym zmiana nazwy i usuwanie.
+- Dodawanie serwerów MCP przez adres HTTP, wybór katalogów dla czatu i zatwierdzanie propozycji wywołań modelu. Wynik można wstawić do kolejnej wiadomości.
+
+## Generowanie obrazów
+
+Po podłączeniu Gemini wybierz w rankingu kategorię Grafika i dodaj dostępny model obrazowy Google. Nowa instalacja zawiera przykładowy wpis `gemini-2.5-flash-image` bez oceny benchmarkowej. Dostępność zależy od konta.
+
+W czacie włącz przycisk „Obraz”, opisz grafikę i wyślij wiadomość. Router wybiera najwyżej oceniony dostępny model Google z kategorii Grafika, uwzględniając lokalny limit. Obraz zapisuje się w historii rozmowy. Generowanie może wiązać się z opłatą dostawcy.
+
+Formaty adapterów oparto na dokumentacji [Claude](https://platform.claude.com/docs/en/build-with-claude/streaming), [Gemini](https://ai.google.dev/api/generate-content) i [Grok](https://docs.grok.com/developers/rest-api-reference/inference/chat-completions).
+
+## Testy routera
+
+Uruchom `./scripts/check-router.ps1`, aby sprawdzić klasyfikację, wybór modelu i zachowanie przy wyczerpaniu limitu. Przypadki znajdują się w `src-tauri/resources/router-cases.v1.json`. Testy korzystają z kodu routera i rankingu aplikacji.
+
+Test lokalnego serwera MCP uruchom przez `cargo test --manifest-path tools/mcp-check/Cargo.toml`. Sprawdza pobranie katalogu i wywołanie przykładowego narzędzia.
+
+## Benchmarki
+
+W rankingu wybierz „Pokaż zestaw SWE-bench”, sprawdź wyniki i zastosuj je do edycji. Zapis rankingu jest osobną czynnością. Wyniki SWE-bench dotyczą systemu z agentem, więc ich porównywalność zależy od konfiguracji testu.
+
+Zestaw można odświeżyć przez `./scripts/fetch-swe-benchmark.ps1`. Zapisany plik JSON można wczytać w widoku rankingu. Import zastępuje wpisy tego samego modelu, dostawcy i typu zadania.
+
+## Przegląd wydania
+
+Widok „Przegląd wydania” pozwala przygotować pytanie o propozycję poprawki, zapisać wersję i ścieżkę pakietu testowego, uruchomić regresje routera oraz odnotować wyniki pięciu testerów. Zmiana kandydata zeruje wyniki. Zatwierdzenie jest lokalnym wpisem właściciela po zaliczeniu testów. Publikację pakietu wykonuje właściciel oddzielnie.
+
+## Dane publicznego rankingu
+
+W widoku rankingu wybierz „Kopiuj JSON rankingu” i zapisz skopiowane dane w pliku JSON. Eksport uwzględnia lokalne głosy i zawiera dane modeli bez treści rozmów. Sprawdź dane przed publikacją.
+
+```powershell
+./scripts/set-public-ranking.ps1 -RankingFile ./ranking-export.json
+pnpm build
+```
+
+Strona `ranking.html` odczytuje plik `ranking-data.json`. Po budowaniu oba pliki znajdują się w `dist`. Publikację zawartości katalogu wykonuje właściciel projektu.
+
+## Pakiety Windows
+
+Workflow `Windows packages` buduje aplikację i przygotowuje instalator z własnym ekranem oraz wersję portable. Uruchom go ręcznie w GitHub Actions. Gotowe pliki pojawią się w artefaktach uruchomienia. Publikacja wydania pozostaje osobną czynnością właściciela.
+
+Lokalne pakowanie wymaga zbudowanego pliku `src-tauri/target/release/smartrouter.exe` oraz programu `makensis`.
+
+```powershell
+pnpm tauri build --no-bundle
+./scripts/package-windows.ps1 -Version 0.1.0
+```
+
+Pakiety trafią do `artifacts`.
+
+## Stan projektu
+
+Frontend buduje się przy użyciu `pnpm build`. Budowa natywna wymaga jeszcze rozwiązania błędu zależności Rust i potwierdzenia działania aplikacji Windows. Wywoływanie MCP jest obecnie ręczne. Adaptery Claude, Gemini i Grok wymagają testów z rzeczywistymi kontami dostawców. Strona rankingu zawiera dane początkowe, a jej publikacja i aktualizacja na serwerze wymagają osobnego wdrożenia. Automatyczne aktualizacje, konta, plan Pro i płatności nie są wdrożone.
+
+
+## Zbiorcze głosy społeczności
+
+W rankingu wybierz „Kopiuj zbiorcze głosy”. Eksport zawiera typ zadania, dostawcę, model oraz liczby porównań i wygranych. Udostępnienie pliku administratorowi jest dobrowolne.
+
+Administrator może połączyć pliki z różnych instalacji z rankingiem bazowym:
+
+~~~powershell
+./scripts/merge-ranking-votes.ps1 -Baseline ./ranking-base.json -VoteFiles @('./votes-a.json', './votes-b.json') -Output ./ranking-community.json
+./scripts/set-public-ranking.ps1 -RankingFile ./ranking-community.json
+~~~
+
+Używaj nieprzeliczonego rankingu bazowego oraz jednego aktualnego eksportu z każdej instalacji. Eksporty są zbiorcze i nie mają identyfikatorów, więc ponowne dodanie tego samego pliku policzy głosy drugi raz. Skrypt uwzględnia głosy modeli obecnych w bazie i ostrzega o pozostałych.
+
+Test lokalnej bazy i agregacji głosów:
+
+~~~powershell
+cargo test --manifest-path tools/storage-check/Cargo.toml
+~~~
+
+Test obejmuje ukończone porównania, zapis ustawień i wyszukiwanie historii. Korzysta z kodu aplikacji i tymczasowej bazy SQLite.
+
+## Własne zadania porównawcze
+
+W rankingu wybierz kategorię i model w sekcji „Własne testy modeli”. Otwórz zadanie w nowym czacie i wyślij je ręcznie. Po odpowiedzi wróć do rankingu i zaznacz spełnione kryteria. Wynik to udział spełnionych kryteriów. Przenieś go do edycji i zapisz ranking. Test grafiki ocenia opis ilustracji. Wywołania modeli mogą zużywać limit dostawcy.
+
+## Projekty i pamięć
+
+W widoku „Pamięć projektu” utwórz projekt i przypisz do niego bieżącą rozmowę. Nowe rozmowy tworzone z tej rozmowy dziedziczą projekt. Każdy projekt ma osobne notatki. Dotychczasowe notatki pozostają w projekcie domyślnym. Router dołącza do rozmowy wyłącznie notatki jej projektu.
+
+Automatyczny zestaw testów uruchom w rankingu przez „Uruchom 7 testów”. Każde zadanie tworzy osobną rozmowę i może zużyć limit dostawcy. Wyniki są oceniane według zgodności pól JSON. Test grafiki sprawdza opis ilustracji, a nie wygenerowany obraz. Przeniesienie wyników i zapis rankingu wymagają osobnych działań. Samą ocenę sprawdzisz przez `node scripts/check-benchmarks.mjs`.
+
+Zapisane zespoły znajdziesz w widoku „Zespoły”. Wybierz role, ustaw ich kolejność i zapisz nazwę zespołu. Zespół można ponownie wybrać i edytować. Po usunięciu roli zespół pomija ją przy wczytywaniu i pozwala zapisać poprawiony skład.
+
+Szablony zespołów można kopiować i importować w widoku „Zespoły”. Import tworzy nowe role i zespół w podanej kolejności. Przypisania modeli trzeba ustawić lokalnie. W aplikacji desktopowej role i zespół są zapisywane w jednej transakcji.
+
+## Profil, aktualizacje i pakiety 0.1.0
+
+Profil i ustawienia aktualizacji są dostępne z ustawień oraz z paska bocznego. Statystyki są zapisywane w lokalnej bazie SQLite od momentu wdrożenia tej funkcji. Licznik wiadomości obejmuje odpowiedzi modeli, w tym odpowiedzi porównawcze i obrazy. Tokeny obejmują wartości zgłoszone przez dostawców. Dni są liczone według lokalnego kalendarza. KPI obejmują ostatnie 365 dni, a mapa pokazuje 52 tygodnie kalendarzowe z bieżącym tygodniem. Kopiowanie karty wymaga działania użytkownika i obsługi schowka przez system.
+
+Widok aktualizacji zapisuje preferencje lokalnie. Sprawdzanie i instalacja aktualizacji nie są podłączone do kanału wydań w tym wydaniu. Przełączniki nie uruchamiają pobierania ani instalacji w tle. Aplikacja nie wysyła statystyk profilu.
+
+## Budowanie pakietów
+
+Workflow .github/workflows/release.yml uruchamia się po dodaniu taga v0.1.0 lub ręcznie. Przygotowuje artefakty Windows x64 i ARM64, macOS Intel i Apple Silicon oraz Linux x64 i ARM64. Po udanych kompilacjach łączy pakiety i plik SHA256SUMS w artefakt SmartRouter-release. Pakiety są dostępne w wynikach uruchomienia workflow. Workflow nie publikuje samodzielnie wydania.
+
+Na Linuksie można zainstalować AppImage dla bieżącego użytkownika poleceniem:
+
+    bash scripts/install-linux.sh /ścieżka/do/SmartRouter.AppImage
+
+Na macOS pakiety DMG powstają osobno dla obu architektur. Natywne formaty i działanie aplikacji wymagają weryfikacji na systemach docelowych. Dystrybucje Linuksa muszą zapewniać zgodne biblioteki systemowe. Dostępność wszystkich platform w tym projekcie nie została potwierdzona.
