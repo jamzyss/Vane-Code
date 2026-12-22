@@ -116,3 +116,5 @@
 .vane-brand img{display:block;width:100%;height:100%;object-fit:contain}
 
 .kicker-star img{display:block;object-fit:contain}
+
+.update-report{align-items:flex-start;flex-direction:column}.update-report pre{max-width:100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c3d2;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}.update-report>button{align-self:flex-start}

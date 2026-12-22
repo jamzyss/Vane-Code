@@ -142,3 +142,6 @@ Na macOS pakiety DMG powstają osobno dla obu architektur. Natywne formaty i dzi
 ## Wersja desktopowa 0.4.0
 
 Nowa powłoka pulpitu zawiera pasek tytułu z kartą rozmowy, pionowy pasek nawigacji, wyszukiwalne i filtrowane foldery rozmów, regulowany panel boczny oraz pole wiadomości przy dolnej krawędzi. W demonstracyjnym podglądzie znajdziesz przykładowe rozmowy. W aplikacji natywnej wątki są pobierane z lokalnej bazy SQLite. Ustawienie `decorations: false` w `src-tauri/tauri.conf.json` włącza własny pasek okna. Przeciąganie wykonuje komenda Tauri, a przyciski zarządzają rozmiarem i zamknięciem okna. Na Windowsie ta wersja wydaje instalator EXE oraz przenośne archiwum ZIP.
+## Wersja desktopowa 0.5.0
+
+Z panelu „Aktualizacje” uruchom „Sprawdź aplikację”, aby zobaczyć stan lokalnych dostawców, dostępne modele i wyniki testów reguł routingu. Raport można wkleić do nowej rozmowy i poprosić chatbot o analizę oraz propozycję poprawki. Funkcja nie edytuje ani nie zapisuje kodu. OpenCode zachowuje najnowsze wiadomości, przycinając starszy kontekst do limitu promptu modelu. Notatki projektu są dołączane tylko wtedy, gdy ich użycie jest włączone.

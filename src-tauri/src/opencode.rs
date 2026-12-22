@@ -29,6 +29,41 @@ pub async fn models() -> Result<Vec<String>, String> {
     Ok(parse_models(&String::from_utf8_lossy(&output.stdout)))
 }
 
+pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usize) -> String {
+    fn tail(value: &str, units: usize) -> String {
+        let mut kept = Vec::new();
+        let mut used = 0;
+        for character in value.chars().rev() {
+            let next = character.len_utf16();
+            if used + next > units { break; }
+            kept.push(character);
+            used += next;
+        }
+        kept.into_iter().rev().collect()
+    }
+
+    let context_budget = max_utf16.min(3_000);
+    let context = tail(context, context_budget);
+    let header = if context.is_empty() { String::new() } else { format!("Instrukcje i pamięć projektu:
+{context}
+
+") };
+    let mut budget = max_utf16.saturating_sub(header.encode_utf16().count());
+    let mut selected = Vec::new();
+    for (role, content) in turns.iter().rev() {
+        let entry_budget = if selected.is_empty() { 8_000 } else { 2_500 }.min(budget);
+        if entry_budget < 8 { break; }
+        let content = tail(content, entry_budget.saturating_sub(role.encode_utf16().count() + 4));
+        let entry = format!("{role}: {content}
+");
+        let cost = entry.encode_utf16().count();
+        if cost > budget { break; }
+        budget -= cost;
+        selected.push(entry);
+    }
+    selected.reverse();
+    format!("{}{}", header, selected.concat())
+}
 pub fn event(value: &Value) -> (Option<String>, u64) {
     let text = if value.get("type").and_then(Value::as_str) == Some("text") {
         value.pointer("/part/text").and_then(Value::as_str).map(str::to_owned)
@@ -79,6 +114,19 @@ where F: FnMut(&str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retains_recent_turns_within_utf16_budget() {
+        let turns = vec![
+            ("user".into(), "stare pytanie".into()),
+            ("assistant".into(), "stara odpowiedź".into()),
+            ("user".into(), "najnowszy problem 🚀".into()),
+        ];
+        let prompt = bounded_prompt("zasady", &turns, 100);
+        assert!(prompt.contains("najnowszy problem"));
+        assert!(prompt.contains("zasady"));
+        assert!(prompt.encode_utf16().count() <= 100);
+    }
+
     #[test]
     fn parses_models_and_events() {
         assert_eq!(parse_models("openai/gpt\nopenai/gpt\nother/model\nnot a model"), vec!["openai/gpt", "other/model"]);

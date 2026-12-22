@@ -982,12 +982,15 @@ async fn send_message(
             let db = state.db.lock().map_err(|e| e.to_string())?;
             (storage::get_messages(&db, &chat_id)?, storage::chat_notes(&db, &chat_id)?)
         };
-        let mut prompt = String::new();
-        if let Some(role) = role.as_ref() { prompt.push_str(&role.instruction); prompt.push_str("\n\n"); }
-        for note in notes { prompt.push_str(&note.content); prompt.push_str("\n\n"); }
-        for message in history.into_iter().filter(|m| !domain::is_generated_image(&m.content)) {
-            prompt.push_str(&message.role); prompt.push_str(": "); prompt.push_str(&message.content); prompt.push_str("\n");
+        let mut context = role.as_ref().map(|role| role.instruction.clone()).unwrap_or_default();
+        if include_project_context.unwrap_or(true) {
+            for note in notes { context.push_str("\n\n"); context.push_str(&note.content); }
         }
+        let turns = history.into_iter()
+            .filter(|message| !domain::is_generated_image(&message.content))
+            .map(|message| (message.role, message.content))
+            .collect::<Vec<_>>();
+        let prompt = opencode::bounded_prompt(&context, &turns, 14_000);
         let id = Uuid::new_v4().to_string();
         let delta = |text: String, done: bool| app.emit("chat:delta", ChatDelta {
             chat_id: chat_id.clone(), message_id: id.clone(), delta: text, done,

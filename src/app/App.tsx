@@ -373,7 +373,7 @@ export function App() {
                   compareMode={compareMode} onSettings={() => void openModelPicker("primary")} modelLabel={selectedModel?.modelId} />
               </div>
             </div>
-          ) : view === "profile" ? <ProfileView onProfileChange={(p) => { setLocalProfile(p); setPreferences(current => ({ ...current, displayName: p.name })); }} /> : view === "updates" ? <UpdatesView busy={busy} /> : view === "ranking" ? <RankingView onRunBenchmark={(prompt, model) => {
+          ) : view === "profile" ? <ProfileView onProfileChange={(p) => { setLocalProfile(p); setPreferences(current => ({ ...current, displayName: p.name })); }} /> : view === "updates" ? <UpdatesView busy={busy} onDiagnose={prompt => { setDraftPrompt(prompt); setCompareMode(false); setView("chat"); setTabOpen(true); setRailMode("threads"); }} /> : view === "ranking" ? <RankingView onRunBenchmark={(prompt, model) => {
             if (busy) return;
             void newChat().then(() => { setSelectedModel(model); setCompareMode(false); setActiveRole(null); setMcpIds([]); setDraftPrompt(prompt); })
               .catch(() => setNotice("Nie udało się otworzyć zadania."));
