@@ -169,3 +169,7 @@ Przebudowano przestrzeń roboczą: dodano przełącznik Code/Chat, szybkie akcje
 ## Wersja desktopowa 0.11.0
 
 Uproszczono obszar roboczy: lista rozmów pokazuje tytuły i wiek, filtry przeniesiono do menu, a status OpenCode znalazł się w sidebarze. Ekran startowy i composer dostały większy, spokojniejszy układ; zachowano istniejące rozmowy, modele, ustawienia i integracje.
+
+## Wersja desktopowa 0.12.0
+
+Uproszczono UI zgodnie z audytem: usunięto powielone karty i wyszukiwarki, Code/Chat ma jeden przełącznik, a pusty szkic rozmowy nie jest zapisywany. Dodano formularz tworzenia projektu, jawne stany profilu/sidebaru, lokalny font Inter i audyt Playwright. Weryfikacja natywnego okna oraz integracji Tauri wymaga ponownego uruchomienia aplikacji z CDP.

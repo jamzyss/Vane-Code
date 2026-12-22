@@ -6,7 +6,7 @@ export interface UiPreferences {
 }
 
 const storageKey = "smartrouter.ui.v1";
-const defaults: UiPreferences = { displayName: "", theme: window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark", onboardingSeen: false, followSystem: true };
+const defaults: UiPreferences = { displayName: "", theme: "dark", onboardingSeen: false, followSystem: false };
 
 export function readUiPreferences(): UiPreferences {
   try {
@@ -15,7 +15,7 @@ export function readUiPreferences(): UiPreferences {
       displayName: typeof saved.displayName === "string" ? saved.displayName.slice(0, 60) : defaults.displayName,
       theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : defaults.theme,
       onboardingSeen: saved.onboardingSeen === true,
-      followSystem: typeof saved.followSystem === "boolean" ? saved.followSystem : saved.theme == null,
+      followSystem: typeof saved.followSystem === "boolean" ? saved.followSystem : false,
     };
   } catch { return defaults; }
 }

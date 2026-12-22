@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Download, Pencil, Share2, X } from "lucide-react";
 import { getActivityHeatmap, getProfile, getProfileStats, updateProfile, type LocalProfile, type ProfileStats, type UsageDay } from "../lib/localSettings";
 
@@ -6,14 +6,6 @@ const dateLabel = (date: string | null | undefined, year = true) => date ? new D
 const number = (n: number) => new Intl.NumberFormat("pl-PL", { notation: "compact", maximumFractionDigits: 2 }).format(n);
 const dayWord = (n: number) => n === 1 ? "dzień" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "dni" : "dni";
 const months = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
-function previewDays(): UsageDay[] {
-  const today = new Date(); today.setHours(12, 0, 0, 0);
-  const start = new Date(today); start.setDate(start.getDate() - (start.getDay() + 6) % 7 - 51 * 7);
-  return Array.from({ length: 364 }, (_, i) => {
-    const d = new Date(start); d.setDate(d.getDate() + i);
-    return { date: [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"), tokens: 0, messages: 0 };
-  });
-}
 function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const listener = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
@@ -30,13 +22,18 @@ export function ProfileView({ onProfileChange }: { onProfileChange: (p: LocalPro
   const [draft, setDraft] = useState<LocalProfile | null>(null);
   const [stats, setStats] = useState<ProfileStats | null>(null);
   const [days, setDays] = useState<UsageDay[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [dialog, setDialog] = useState<"edit" | "share" | null>(null);
   const [notice, setNotice] = useState("");
-  useEffect(() => {
-    Promise.all([getProfile(), getProfileStats(), getActivityHeatmap()]).then(([p, s, d]) => {
-      setProfile(p); setStats(s); setDays(d.length ? d : previewDays());
-    }).catch(e => setNotice(String(e)));
+  const load = useCallback(async () => {
+    setLoading(true); setLoadError("");
+    try { const [p, s, d] = await Promise.all([getProfile(), getProfileStats(), getActivityHeatmap()]); setProfile(p); setStats(s); setDays(d); }
+    catch (e) { setLoadError(e instanceof Error ? e.message : "Nie udało się odczytać statystyk profilu."); }
+    finally { setLoading(false); }
   }, []);
+  useEffect(() => { void load(); }, [load, retry]);
   const labels = useMemo(() => days.filter((_, i) => i % 7 === 0).map((d, i, all) => {
     const m = Number(d.date.slice(5, 7)) - 1;
     return i === 0 || m !== Number(all[i - 1].date.slice(5, 7)) ? months[m] : "";
@@ -64,7 +61,9 @@ export function ProfileView({ onProfileChange }: { onProfileChange: (p: LocalPro
       }
     } catch { setNotice("Kopiowanie obrazu jest niedostępne. Możesz skopiować tekst."); }
   };
-  if (!profile || !stats) return <div className="local-page">{notice || "Wczytywanie profilu…"}</div>;
+  if (loading) return <div className="local-page" role="status">Wczytywanie profilu…</div>;
+  if (loadError) return <div className="local-page" role="alert"><p>{loadError}</p><button className="secondary-cta" onClick={() => setRetry(value => value + 1)}>Ponów</button></div>;
+  if (!profile || !stats) return <div className="local-page" role="status">Brak danych profilu.</div>;
   const cards = [
     ["Tokeny", number(stats.tokens), "Ostatni rok"],
     ["Rekordowy dzień", number(stats.record?.tokens ?? 0), dateLabel(stats.record?.date)],
@@ -80,13 +79,13 @@ export function ProfileView({ onProfileChange }: { onProfileChange: (p: LocalPro
     </div>
     <div className="local-kpis">{cards.map(([title, value, sub]) => <section key={title} className="local-card"><span>{title}</span><strong>{value}</strong><small>{sub}</small></section>)}</div>
     <section className="local-card activity-card"><h2>Aktywność na tym komputerze</h2><p>{stats.activeDays} aktywnych dni w ostatnim roku</p>
-      <div className="heat-scroll"><div className="heat-content"><div className="heat-months">{labels.map((m, i) => <span key={i}>{m}</span>)}</div>
+      {days.length ? <div className="heat-scroll"><div className="heat-content"><div className="heat-months">{labels.map((m, i) => <span key={i}>{m}</span>)}</div>
       <div className="heat-grid">{days.map(d => {
         const intensity = (d.tokens || d.messages) / max;
         return <span key={d.date} tabIndex={0} className={`heat-day level-${intensity === 0 ? 0 : intensity <= .25 ? 1 : intensity <= .5 ? 2 : intensity <= .75 ? 3 : 4}`}
           title={`${dateLabel(d.date)} · ${d.messages} wiadomości · ${d.tokens.toLocaleString("pl-PL")} tokenów`}
           aria-label={`${dateLabel(d.date)}, ${d.messages} wiadomości, ${d.tokens} tokenów`} />;
-      })}</div></div></div>
+      })}</div></div></div> : <p>Brak zapisanej aktywności.</p>}
       <div className="heat-legend">Mniej {[0, 1, 2, 3, 4].map(n => <i key={n} className={`heat-day level-${n}`} />)} Więcej</div>
       <small>Statystyki są zapisywane lokalnie. Tokeny obejmują wartości zgłoszone przez modele.</small>
     </section>

@@ -1,0 +1,21 @@
+{
+  "environment": "React/Vite browser preview in isolated Playwright profile; native Tauri commands were unavailable",
+  "tests": [
+    { "feature": "Code/Chat switch and Code metadata", "result": "PASS" },
+    { "feature": "Conversation filters", "result": "PASS" },
+    { "feature": "Search action and Ctrl+K", "result": "PASS" },
+    { "feature": "Search result opens conversation", "result": "PASS" },
+    { "feature": "New conversation stays an unsaved draft", "result": "PASS" },
+    { "feature": "First message creates a visible conversation", "result": "PASS" },
+    { "feature": "Shift+Enter inserts a newline", "result": "PASS" },
+    { "feature": "Composer action menu", "result": "PASS" },
+    { "feature": "Model picker empty state", "result": "PASS" },
+    { "feature": "Tools and journal rails", "result": "PASS" },
+    { "feature": "Profile empty activity state", "result": "PASS" },
+    { "feature": "Provider settings and help dialog", "result": "PASS" },
+    { "feature": "Details panel open/close", "result": "PASS" },
+    { "feature": "Project form create flow", "result": "PASS" },
+    { "feature": "Updates screen navigation", "result": "PASS" }
+  ],
+  "nativeIntegrationTests": "NOT RUN: existing Windows Vane Code process already occupied WebView2; second Tauri window failed with HRESULT 0x8007139F. Existing process/data were not stopped or modified."
+}

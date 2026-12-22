@@ -26,13 +26,17 @@ const emptyChat: ChatSummary = { id: "demo-1", title: "Nowa rozmowa", updatedAt:
 export function App() {
   const [preferences, setPreferences] = useState(readUiPreferences);
   const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [startupLoading, setStartupLoading] = useState(true);
+  const [startupError, setStartupError] = useState("");
   const [activeChat, setActiveChat] = useState<ChatSummary>(emptyChat);
   const [messages, setMessages] = useState<Message[]>([]);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [view, setView] = useState<ViewKey>("chat");
   const [workspaceMode, setWorkspaceMode] = useState<"code" | "chat">("code");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsProvider, setSettingsProvider] = useState("ollama");
+  const settingsProvider = "ollama";
+  const [projectOpen, setProjectOpen] = useState(false);
+  const [spacesVersion, setSpacesVersion] = useState(0);
   const [localProfile, setLocalProfile] = useState<LocalProfile | null>(null);
   useEffect(() => {
     let active = true;
@@ -136,29 +140,23 @@ export function App() {
   };
 
   const refresh = useCallback(async () => {
-    const [chatItems, providerItems] = await Promise.all([listChats(), getProviders()]);
-    setChats(chatItems);
-    setProviders(providerItems);
-    setRoles(await listRoles());
-    setUsage(await getUsageSummary());
-    const first = chatItems[0] ?? (isNative ? null : emptyChat);
-    if (first) {
+    setStartupLoading(true); setStartupError("");
+    try {
+      const [chatItems, providerItems, roleItems, usageSummary] = await Promise.all([listChats(), getProviders(), listRoles(), getUsageSummary()]);
+      setChats(chatItems); setProviders(providerItems); setRoles(roleItems); setUsage(usageSummary);
+      const first = chatItems[0] ?? emptyChat;
       setActiveChat(first);
-      setMessages(await getMessages(first.id));
-    } else {
-      const chat = await createChat();
-      setChats([chat]);
-      setActiveChat(chat);
-      setMessages([]);
-    }
+      setMessages(chatItems.length ? await getMessages(first.id) : []);
+    } catch (error) {
+      setStartupError(error instanceof Error ? error.message : "Nie udało się wczytać danych aplikacji.");
+    } finally { setStartupLoading(false); }
   }, []);
   const refreshProviders = () => { void getProviders().then(setProviders).catch(() => setNotice("Nie udało się odświeżyć statusów dostawców.")); };
-  const openCodeStatus = providers.find(provider => provider.id === "opencode");
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); void newChat(); }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(true); }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); setSearchOpen(true); }
       if (event.key === "Escape") { setSearchOpen(false); setSettingsOpen(false); setHelpOpen(false); setModelPicker(null); setMcpPicker(false); setManagingChat(null); closeOnboarding(); }
     };
@@ -182,11 +180,8 @@ export function App() {
   };
 
   const newChat = async () => {
-    const space = isNative ? await getChatSpace(activeChatIdRef.current) : null;
-    const chat = await createChat();
-    if (space) await assignChatSpace(chat.id, space);
+    const chat: ChatSummary = { id: crypto.randomUUID(), title: "Nowa rozmowa", updatedAt: new Date().toISOString() };
     activeChatIdRef.current = chat.id;
-    setChats((current) => [chat, ...current]);
     setActiveChat(chat);
     setMessages([]);
     setView("chat"); setTabOpen(true); setRailMode("threads");
@@ -235,9 +230,23 @@ export function App() {
   };
 
   const submit = async (content: string, image = false, target?: ChatSummary) => {
-    const chat = target ?? activeChat;
+    let chat = target ?? activeChat;
     if (!content.trim() || busy) return;
     if (compareMode && (!selectedModel || !compareModel)) { await openModelPicker("primary"); return; }
+    if (!chats.some(item => item.id === chat.id)) {
+      try {
+        const space = isNative ? await getChatSpace(activeChatIdRef.current) : null;
+        const created = await createChat();
+        if (space) await assignChatSpace(created.id, space);
+        chat = created;
+        activeChatIdRef.current = created.id;
+        setActiveChat(created);
+        setChats(current => [created, ...current]);
+      } catch (error) {
+        setNotice(error instanceof Error ? `Nie udało się utworzyć rozmowy: ${error.message}` : "Nie udało się utworzyć rozmowy.");
+        return;
+      }
+    }
     setBusy(true);
     stopRequested.current = false;
     generationChat.current = chat.id;
@@ -250,7 +259,7 @@ export function App() {
     if (chat.title === "Nowa rozmowa") {
       const title = content.slice(0, 42) + (content.length > 42 ? "…" : "");
       setActiveChat((current) => ({ ...current, title }));
-      setChats((current) => current.map((chat) => chat.id === chat.id ? { ...chat, title } : chat));
+      setChats((current) => current.map((item) => item.id === chat.id ? { ...item, title } : item));
     }
     try {
       if (image) {
@@ -327,6 +336,18 @@ export function App() {
     if (activeRole?.id === id) setActiveRole(null);
   };
 
+  const composerPanel = <div className="workspace-composer">
+    {activeRole && <div className="composer-context"><Bot size={13} />{activeRole.name}<button onClick={() => setActiveRole(null)}>Usuń rolę <X size={12} /></button></div>}
+    <Composer canStop={canStop} onStop={() => void stop()} onMcp={() => setMcpPicker(true)} mcpCount={mcpIds.length}
+      initialDraft={draftPrompt} onSubmit={(text, image) => {
+        if (tabOpen) void submit(text, image);
+        else void newChat().then(chat => submit(text, image, chat)).catch(() => setNotice("Nie udało się utworzyć rozmowy."));
+      }} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
+      compareMode={compareMode} onSettings={() => void openModelPicker("primary")}
+      mode={workspaceMode} profileLabel={activeRole?.name ?? "Domyślny profil"}
+      modelLabel={selectedModel ? `${selectedModel.modelId} · ${selectedModel.providerId}` : "Auto · router"} />
+  </div>;
+
   return (
     <main className={`workspace-shell ${darkMode ? "" : "workspace-light"}`} onContextMenu={e => { if (import.meta.env.PROD) e.preventDefault(); }}>
       <TitleBar title={view === "chat" ? activeChat.title : ({ memory: "Pamięć projektu", teams: "Zespoły", mcp: "Integracje MCP", ranking: "Ranking modeli", review: "Przegląd wydania", profile: "Profil", updates: "Aktualizacje" } as Record<string, string>)[view]}
@@ -336,35 +357,29 @@ export function App() {
         onMode={setWorkspaceMode} mode={workspaceMode} onCloseTab={() => { setTabOpen(false); setView("chat"); setRailMode("threads"); }} />
       <div className="workspace-body">
         <IconRail mode={railMode} unread={unreadCount} initials={localProfile?.initials || initials}
-          color={localProfile?.color} connected={connectedCount > 0}
           onMode={mode => { setRailMode(mode); setSidebarOpen(true); if (mode === "threads" || mode === "inbox") { setView("chat"); } }}
           onHelp={() => setHelpOpen(true)} onSettings={() => setSettingsOpen(true)}
           onProfile={() => { setView("profile"); setTabOpen(true); }} onUpdates={() => { setView("updates"); setRailMode("logs"); setTabOpen(true); }} />
         {sidebarOpen && <>
           <div className="sidebar-size" style={{ width: sidebarWidth }}>
-            <Sidebar mode={railMode} chats={chats} activeId={tabOpen && view === "chat" ? activeChat.id : ""} view={view} busy={busy}
+            <Sidebar mode={railMode} chats={chats} activeId={tabOpen && view === "chat" ? activeChat.id : ""} view={view} busy={busy} refreshKey={spacesVersion}
               onOpen={chat => void openChat(chat)} onManage={setManagingChat} onNew={() => void newChat()}
-              onProject={() => { const name = window.prompt("Nazwa nowego projektu"); if (name?.trim()) void createSpace(name.trim()).then(() => setNotice(`Utworzono projekt „${name.trim()}”.`)).catch(() => setNotice("Nie udało się utworzyć projektu.")); }}
-              onSearch={() => setSearchOpen(true)} onProfile={() => { setView("profile"); setTabOpen(true); }} onSettings={() => setSettingsOpen(true)}
-              connected={Boolean(openCodeStatus?.connected)} providerDetail={openCodeStatus?.detail} onReconnect={() => {
-                if (openCodeStatus?.connected) { refreshProviders(); return; }
-                if (openCodeStatus?.detail.startsWith("Wykryto OpenCode")) {
-                  void launchOpenCode().then(() => window.setTimeout(refreshProviders, 900)).catch(error => setNotice(error instanceof Error ? error.message : "Nie udało się uruchomić OpenCode."));
-                  return;
-                }
-                setSettingsProvider("opencode"); setSettingsOpen(true);
-              }}
+              onProject={() => setProjectOpen(true)}
+              onSearch={() => setSearchOpen(true)}
               onView={next => { setView(next); setTabOpen(true); }} onUnreadCount={setUnreadCount} onTheme={() => setDarkMode(!darkMode)} />
           </div>
           <SidebarResize width={sidebarWidth} onWidth={setSidebarWidth} />
         </>}
         <section className="workspace-main">
           <div className="workspace-content">
+          {startupLoading && <div className="workspace-status" role="status">Wczytywanie danych…</div>}
+          {startupError && <div className="workspace-status error" role="alert"><span>{startupError}</span><button onClick={() => void refresh()}>Ponów</button></div>}
           {view === "chat" ? (
             <div className="chat-workspace">
               <ChatCanvas empty={!tabOpen || messages.length === 0} emptyContent={<div className="start-screen">
-                <div className="start-heading"><span className="eyebrow">VANE CODE</span><h1>W czym mogę pomóc?</h1><span className="project-pill"><FolderPlus size={13} />Historia zapisywana lokalnie</span></div>
-                <div className="start-actions"><button onClick={() => { setSettingsProvider("opencode"); setSettingsOpen(true); }}><span className="start-action-icon opencode-mark"><Bot size={17} /></span><span><b>OpenCode</b><small>{openCodeStatus?.detail ?? "Sprawdź lokalne połączenie"}</small></span><ArrowRight size={15} /></button><button onClick={() => void openModelPicker("primary")}><span className="start-action-icon"><Cpu size={17} /></span><span><b>Lokalne modele</b><small>Wybierz Ollama lub inne źródło</small></span><ArrowRight size={15} /></button><button onClick={() => { setView("ranking"); setTabOpen(true); setRailMode("logs"); }}><span className="start-action-icon"><Activity size={17} /></span><span><b>Limity i ranking</b><small>Aktywność oraz wydajność modeli</small></span><ArrowRight size={15} /></button></div>
+                <div className="start-heading"><h1>W czym mogę pomóc?</h1><span className="project-pill"><FolderPlus size={13} />Historia zapisywana lokalnie</span></div>
+                {composerPanel}
+                <div className="recent-chats" aria-label="Ostatnie rozmowy">{chats.filter(chat => chat.title !== "Nowa rozmowa").slice(0, 5).map(chat => <button key={chat.id} title={chat.title} onClick={() => void openChat(chat)}><MessageSquare size={15} /><span>{chat.title}</span><time>{new Date(chat.updatedAt).toLocaleDateString("pl-PL", { day: "numeric", month: "short" })}</time></button>)}</div>
               </div>}>
                 <div className={`conversation ${compareMode ? "compare" : ""}`}>
                   <div className="message-list">
@@ -379,16 +394,7 @@ export function App() {
                   </div>
                 </div>
               </ChatCanvas>
-              <div className="workspace-composer">
-                {activeRole && <div className="composer-context"><Bot size={13} />{activeRole.name}<button onClick={() => setActiveRole(null)}>Usuń rolę <X size={12} /></button></div>}
-                <Composer canStop={canStop} onStop={() => void stop()} onMcp={() => setMcpPicker(true)} mcpCount={mcpIds.length}
-                  initialDraft={draftPrompt} onSubmit={(text, image) => {
-                    if (tabOpen) void submit(text, image);
-                    else void newChat().then(chat => submit(text, image, chat)).catch(() => setNotice("Nie udało się utworzyć rozmowy."));
-                  }} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
-                  compareMode={compareMode} onSettings={() => void openModelPicker("primary")} modelLabel={selectedModel?.modelId}
-                  mode={workspaceMode} onMode={setWorkspaceMode} profileLabel={activeRole?.name ?? "Domyślny profil"} />
-              </div>
+              {tabOpen && messages.length > 0 && composerPanel}
             </div>
           ) : view === "profile" ? <ProfileView onProfileChange={(p) => { setLocalProfile(p); setPreferences(current => ({ ...current, displayName: p.name })); }} /> : view === "updates" ? <UpdatesView busy={busy} onDiagnose={prompt => { setDraftPrompt(prompt); setCompareMode(false); setView("chat"); setTabOpen(true); setRailMode("threads"); }} /> : view === "ranking" ? <RankingView onRunBenchmark={(prompt, model) => {
             if (busy) return;
@@ -402,7 +408,6 @@ export function App() {
           <h3>{tabOpen ? activeChat.title : "Brak otwartej karty"}</h3>
           <p>Wiadomości · {tabOpen ? messages.length : 0}</p>
           <p>Połączeni dostawcy · {connectedCount}</p><p>Żądania lokalne · {usage.localRequests}</p>
-          <button onClick={() => setSettingsOpen(true)}>Ustawienia dostawców</button>
         </aside>}
       </div>
 
@@ -413,7 +418,7 @@ export function App() {
           <div className="memory-editor help-content">
             <p>Podłącz dostawcę, a następnie napisz zadanie w czacie. Router wybierze dostępny model na podstawie rankingu i limitów.</p>
             <p>Rozwiń etykietę pod odpowiedzią, aby sprawdzić wybór modelu. W pamięci projektu zapiszesz wspólny kontekst rozmów.</p>
-            <dl><dt>Ctrl + K</dt><dd>Nowa rozmowa</dd><dt>Ctrl + F</dt><dd>Szukaj rozmów</dd><dt>Shift + Enter</dt><dd>Nowa linia</dd><dt>Esc</dt><dd>Zamknij okno</dd></dl>
+            <dl><dt>Ctrl + K</dt><dd>Szukaj rozmów</dd><dt>Ctrl + F</dt><dd>Szukaj rozmów</dd><dt>Shift + Enter</dt><dd>Nowa linia</dd><dt>Esc</dt><dd>Zamknij okno</dd></dl>
             <button className="secondary-cta" onClick={() => { setHelpOpen(false); setSettingsOpen(true); }}>Ustawienia dostawców</button>
           </div>
         </section>
@@ -430,6 +435,9 @@ export function App() {
       <AnimatePresence>{modelPicker && <ModelPicker models={models} target={modelPicker} current={modelPicker === "primary" ? selectedModel : compareModel} exclude={modelPicker === "compare" ? selectedModel : null} onClose={() => setModelPicker(null)} onSettings={() => { setModelPicker(null); setSettingsOpen(true); }} onPick={(model) => { if (modelPicker === "primary") { setSelectedModel(model); if (compareMode && model) { setModelPicker("compare"); return; } if (!model) setCompareMode(false); } else setCompareModel(model); setModelPicker(null); }} />}</AnimatePresence>
       <AnimatePresence>{mcpPicker && <McpPicker selected={mcpIds} onSave={(ids) => { setMcpIds(ids); setMcpPicker(false); }} onClose={() => setMcpPicker(false)} onManage={() => { setMcpPicker(false); setView("mcp"); }} />}</AnimatePresence>
       <AnimatePresence>{searchOpen && <SearchDialog chats={chats} onClose={() => setSearchOpen(false)} onSelect={(chat) => { setSearchOpen(false); void openChat(chat); }} />}</AnimatePresence>
+      <AnimatePresence>{projectOpen && <ProjectDialog onClose={() => setProjectOpen(false)} onCreate={async name => {
+        await createSpace(name); setSpacesVersion(value => value + 1); setProjectOpen(false); setNotice(`Utworzono projekt „${name}”.`);
+      }} />}</AnimatePresence>
       <AnimatePresence>{notice && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="toast"><CircleHelp size={15} />{notice}<button onClick={() => setNotice("")}><X size={14} /></button></motion.div>}</AnimatePresence>
     </main>
   );
@@ -621,6 +629,21 @@ function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, on
   </motion.section></motion.div>;
 }
 
+function ProjectDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string) => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  return <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <motion.section className="settings-dialog model-dialog" role="dialog" aria-modal="true" aria-label="Nowy projekt" initial={{ y: 8 }} animate={{ y: 0 }}>
+      <header className="dialog-header"><div><span className="eyebrow">PRZESTRZEŃ ROBOCZA</span><h2>Nowy projekt</h2></div><button className="icon-button" aria-label="Anuluj" onClick={onClose}><X size={16} /></button></header>
+      <form className="memory-editor" onSubmit={async event => { event.preventDefault(); if (!name.trim() || saving) return; setSaving(true); setError(""); try { await onCreate(name.trim()); } catch (reason) { setError(reason instanceof Error ? reason.message : "Nie udało się utworzyć projektu."); } finally { setSaving(false); } }}>
+        <label className="field-label" htmlFor="project-name">Nazwa projektu</label><input id="project-name" className="text-input" autoFocus maxLength={80} value={name} onChange={event => setName(event.target.value)} placeholder="Nazwa projektu" />
+        {error && <p role="alert">{error}</p>}<button className="save-provider" disabled={!name.trim() || saving} type="submit">{saving ? "Tworzenie…" : "Utwórz projekt"}<ArrowRight size={14} /></button>
+      </form>
+    </motion.section>
+  </motion.div>;
+}
+
 function SearchDialog({ chats, onClose, onSelect }: { chats: ChatSummary[]; onClose: () => void; onSelect: (chat: ChatSummary) => void }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; results: Awaited<ReturnType<typeof searchChats>> }>({ query: "", results: [] });
@@ -647,7 +670,7 @@ function SearchDialog({ chats, onClose, onSelect }: { chats: ChatSummary[]; onCl
   return <motion.div className="dialog-backdrop search-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
     onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <motion.div className="search-dialog" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
-      <div className="search-input-row"><Search size={17} /><input autoFocus value={query} placeholder="Szukaj w rozmowach…"
+      <div className="search-input-row"><Search size={17} /><input autoFocus aria-label="Szukaj w rozmowach" value={query} placeholder="Szukaj w rozmowach…"
         onChange={(event) => { setQuery(event.target.value); setSelected(0); setError(""); }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {

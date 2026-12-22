@@ -58,8 +58,8 @@ const railItems: { mode: RailMode; label: string; icon: ReactNode }[] = [
   { mode: "logs", label: "Dziennik i wydania", icon: <ScrollText size={19} /> },
   { mode: "inbox", label: "Nieprzeczytane", icon: <Inbox size={19} /> },
 ];
-export function IconRail({ mode, unread, initials, color, connected, onMode, onHelp, onSettings, onProfile, onUpdates }: {
-  mode: RailMode; unread: number; initials: string; color?: string; connected: boolean;
+export function IconRail({ mode, unread, initials, onMode, onHelp, onSettings, onProfile, onUpdates }: {
+  mode: RailMode; unread: number; initials: string;
   onMode: (mode: RailMode) => void; onHelp: () => void; onSettings: () => void; onProfile: () => void; onUpdates: () => void;
 }) {
   return <nav className="icon-rail" aria-label="Nawigacja główna">
@@ -67,11 +67,10 @@ export function IconRail({ mode, unread, initials, color, connected, onMode, onH
       aria-current={mode === item.mode ? "page" : undefined} className={mode === item.mode ? "active" : ""}
       onClick={() => onMode(item.mode)}>{item.icon}{item.mode === "inbox" && unread > 0 && <i className="rail-badge" />}</button>)}</div>
     <div className="rail-bottom">
-      <button title={connected ? "Dostawcy połączeni" : "Status aktualizacji"} aria-label="Aktualizacje" onClick={onUpdates}>
-        <span className={`status-ring ${connected ? "connected" : ""}`} /></button>
+      <button title="Otwórz aktualizacje" aria-label="Aktualizacje" onClick={onUpdates}><RefreshCw size={17} /></button>
       <button title="Pomoc" aria-label="Pomoc" onClick={onHelp}><CircleHelp size={18} /></button>
       <button title="Ustawienia" aria-label="Ustawienia" onClick={onSettings}><Settings size={18} /></button>
-      <button title="Profil" aria-label="Profil" onClick={onProfile}><span className="rail-avatar" style={{ backgroundColor: color }}>{initials}</span></button>
+      <button title="Profil" aria-label="Profil" onClick={onProfile}><span className="rail-avatar">{initials}</span></button>
     </div>
   </nav>;
 }
@@ -111,7 +110,8 @@ export function ThreadList({ chats, spaces, metadata, read, activeId, query, unr
   const byId = new Map(metadata.map(item => [item.id, item]));
   const filtered = chats.filter(chat => {
     const preview = byId.get(chat.id)?.preview ?? "";
-    return (!unreadOnly || (chat.id !== activeId && read[chat.id] !== chat.updatedAt)) &&
+    return (chat.title !== "Nowa rozmowa" || !!preview) &&
+      (!unreadOnly || (chat.id !== activeId && read[chat.id] !== chat.updatedAt)) &&
       (!query || `${chat.title} ${preview}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   }).sort((a, b) => sort === "title" ? a.title.localeCompare(b.title, "pl") : b.updatedAt.localeCompare(a.updatedAt));
   const groups = [{ id: "", name: "Bez folderu" }, ...spaces];
@@ -142,33 +142,39 @@ export function ThreadList({ chats, spaces, metadata, read, activeId, query, unr
         })}
       </section>;
     })}
-    {!filtered.length && groups.length === 0 && <p className="sidebar-empty">{unreadOnly ? "Brak nieprzeczytanych rozmów." : "Brak pasujących rozmów."}</p>}
+    {!filtered.length && <p className="sidebar-empty">{unreadOnly ? "Brak nieprzeczytanych rozmów." : "Brak rozmów."}</p>}
   </div>;
 }
 
-export function Sidebar({ mode, chats, activeId, view, busy, connected, providerDetail, onReconnect, onOpen, onManage, onNew, onProject, onSearch, onProfile, onSettings, onView, onUnreadCount, onTheme }: {
-  mode: RailMode; chats: ChatSummary[]; activeId: string; view: ViewKey; busy: boolean;
-  connected: boolean; providerDetail?: string; onReconnect: () => void;
+export function Sidebar({ mode, chats, activeId, view, busy, refreshKey, onOpen, onManage, onNew, onProject, onSearch, onView, onUnreadCount, onTheme }: {
+  mode: RailMode; chats: ChatSummary[]; activeId: string; view: ViewKey; busy: boolean; refreshKey: number;
   onOpen: (chat: ChatSummary) => void; onManage: (chat: ChatSummary) => void; onNew: () => void;
-  onProject: () => void; onSearch: () => void; onProfile: () => void; onSettings: () => void;
+  onProject: () => void; onSearch: () => void;
   onView: (view: ViewKey) => void; onUnreadCount: (count: number) => void; onTheme: () => void;
 }) {
-  const [query, setQuery] = useState("");
+  const query = "";
   const [unreadOnly, setUnreadOnly] = useState(mode === "inbox");
   const [sort, setSort] = useState<"recent" | "title">("recent");
   const [menu, setMenu] = useState(false);
   const [read, setRead] = useState(readMarks);
   const [spaces, setSpaces] = useState<ProjectSpace[]>([]);
   const [metadata, setMetadata] = useState<ThreadMetadata[]>([]);
+  const [sidebarLoading, setSidebarLoading] = useState(true);
+  const [sidebarError, setSidebarError] = useState("");
+  const [sidebarRetry, setSidebarRetry] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { setUnreadOnly(mode === "inbox"); setMenu(false); }, [mode]);
   useEffect(() => {
     let live = true;
-    if (!busy) void Promise.all([listSpaces(), listThreadMetadata()]).then(([s, m]) => {
-      if (live) { setSpaces(s); setMetadata(m); }
-    }).catch(() => {});
+    if (!busy) {
+      setSidebarLoading(true); setSidebarError("");
+      void Promise.all([listSpaces(), listThreadMetadata()]).then(([s, m]) => {
+        if (live) { setSpaces(s); setMetadata(m); }
+      }).catch(error => { if (live) setSidebarError(error instanceof Error ? error.message : "Nie udało się wczytać listy rozmów."); })
+        .finally(() => { if (live) setSidebarLoading(false); });
+    }
     return () => { live = false; };
-  }, [chats, busy]);
+  }, [chats, busy, sidebarRetry, refreshKey]);
   useEffect(() => {
     const active = chats.find(c => c.id === activeId);
     if (active && read[active.id] !== active.updatedAt) {
@@ -194,10 +200,8 @@ export function Sidebar({ mode, chats, activeId, view, busy, connected, provider
       <button onClick={onProject}><Folder size={15} />Nowy projekt</button>
       <button onClick={onSearch}><Search size={15} />Szukaj</button>
     </div>
-    <button className="sidebar-usage" onClick={onReconnect} title={providerDetail ?? "Stan OpenCode"}><span className={`usage-dot ${connected ? "connected" : ""}`} /><span><b>OpenCode</b><small>{providerDetail ?? (connected ? "Połączono" : "Nie znaleziono")}</small></span><ArrowRight size={13} /></button>
     <div className="sidebar-search-row">
-      <label className="sidebar-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filtruj rozmowy" aria-label="Filtruj rozmowy" /></label>
-      <div className="filter-menu-wrap" ref={menuRef}><button className="sidebar-square" title="Filtry rozmów" aria-label="Filtry rozmów" aria-expanded={menu} onClick={() => setMenu(!menu)}><ListFilter size={15} /></button>
+      <div className="filter-menu-wrap" ref={menuRef}><button className="sidebar-filter-button" title="Filtry rozmów" aria-label="Filtry rozmów" aria-expanded={menu} onClick={() => setMenu(!menu)}><ListFilter size={15} />{unreadOnly ? "Nieprzeczytane" : "Wszystkie"}</button>
         {menu && <div className="workspace-popover">
           <button onClick={() => { setUnreadOnly(false); setMenu(false); }}>Wszystkie { !unreadOnly && "✓"}</button>
           <button onClick={() => { setUnreadOnly(true); setMenu(false); }}>Nieprzeczytane { unreadOnly && "✓"}</button>
@@ -207,12 +211,10 @@ export function Sidebar({ mode, chats, activeId, view, busy, connected, provider
         </div>}
       </div>
     </div>
+    {sidebarLoading && <p className="sidebar-empty" role="status">Wczytywanie rozmów…</p>}
+    {sidebarError && <p className="sidebar-empty" role="alert">{sidebarError}<button onClick={() => setSidebarRetry(value => value + 1)}>Ponów</button></p>}
     <ThreadList chats={chats} spaces={spaces} metadata={metadata} read={read} activeId={activeId} query={query.trim()}
       unreadOnly={unreadOnly} sort={sort} onOpen={onOpen} onManage={onManage} />
-    <div className="sidebar-footer">
-      <button className="sidebar-profile" onClick={onProfile}><span className="rail-avatar">VC</span><span><b>Profil</b><small>Dane na tym urządzeniu</small></span><ChevronRight size={14} /></button>
-      <button className="sidebar-action" onClick={onSettings}><Settings size={15} />Ustawienia i dostawcy<ArrowRight size={14} /></button>
-    </div>
   </aside>;
 }
 
