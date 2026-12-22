@@ -19,6 +19,50 @@ pub fn parse_models(text: &str) -> Vec<String> {
     models
 }
 
+pub fn provider_login_command(provider_id: &str) -> Result<&'static str, String> {
+    match provider_id {
+        "openai" => Ok("opencode auth login openai"),
+        "google" => Ok("opencode auth login google"),
+        "anthropic" => Ok("claude auth login && opencode auth login claude-agent"),
+        _ => Err("Wybierz OpenAI, Claude lub Gemini.".into()),
+    }
+}
+
+pub fn begin_provider_login(provider_id: &str) -> Result<(), String> {
+    let command = provider_login_command(provider_id)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut terminal = std::process::Command::new("cmd.exe");
+        terminal.args(["/K", command]).creation_flags(0x0000_0010);
+        terminal.spawn().map_err(|error| format!("Nie udało się otworzyć logowania w terminalu: {error}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!("tell application \"Terminal\" to do script \"{command}\"");
+        std::process::Command::new("osascript").args(["-e", &script]).spawn()
+            .map_err(|error| format!("Nie udało się otworzyć Terminala: {error}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let launch = std::process::Command::new("x-terminal-emulator")
+            .args(["-e", "sh", "-lc", command]).spawn();
+        if launch.is_err() {
+            std::process::Command::new("xterm").args(["-e", "sh", "-lc", command]).spawn()
+                .map_err(|error| format!("Zainstaluj emulator terminala, aby dokończyć logowanie: {error}"))?;
+        }
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    Err("Logowanie dostawcy nie jest dostępne na tej platformie.".into())
+}
+
 pub async fn models() -> Result<Vec<String>, String> {
     let mut command = Command::new(executable());
     command.arg("models").stdin(Stdio::null()).kill_on_drop(true);
@@ -114,6 +158,14 @@ where F: FnMut(&str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn provider_login_launches_only_supported_account_flows() {
+        assert_eq!(provider_login_command("openai").unwrap(), "opencode auth login openai");
+        assert_eq!(provider_login_command("google").unwrap(), "opencode auth login google");
+        assert!(provider_login_command("anthropic").unwrap().contains("claude auth login"));
+        assert!(provider_login_command("unsupported").is_err());
+    }
+
     #[test]
     fn retains_recent_turns_within_utf16_budget() {
         let turns = vec![

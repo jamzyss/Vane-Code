@@ -145,3 +145,7 @@ Nowa powłoka pulpitu zawiera pasek tytułu z kartą rozmowy, pionowy pasek nawi
 ## Wersja desktopowa 0.5.0
 
 Z panelu „Aktualizacje” uruchom „Sprawdź aplikację”, aby zobaczyć stan lokalnych dostawców, dostępne modele i wyniki testów reguł routingu. Raport można wkleić do nowej rozmowy i poprosić chatbot o analizę oraz propozycję poprawki. Funkcja nie edytuje ani nie zapisuje kodu. OpenCode zachowuje najnowsze wiadomości, przycinając starszy kontekst do limitu promptu modelu. Notatki projektu są dołączane tylko wtedy, gdy ich użycie jest włączone.
+
+## Wersja desktopowa 0.6.0
+
+W ustawieniach OpenCode można rozpocząć logowanie kontem ChatGPT, Claude lub Google AI Ultra. Vane Code otwiera do tego osobny terminal i nie prosi o hasło dostawcy. Konto ChatGPT może wymagać obsługiwanego planu i OpenCode. Konto Claude wymaga zainstalowanego Claude Code. Logowanie Google AI Ultra jest pilotażowe, dostępność zależy od konta, a przetwarzanie stosuje warunki Google AI Ultra. Po logowaniu odśwież wykrywanie, wybierz model OpenCode i wskaż go w selektorze modelu czatu. OpenCode zarządza tokenami dostawców lokalnie.

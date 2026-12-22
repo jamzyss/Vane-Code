@@ -1564,6 +1564,11 @@ fn install_update_when_idle() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn begin_provider_login(provider_id: String) -> Result<(), String> {
+    opencode::begin_provider_login(&provider_id)
+}
+
+#[tauri::command]
 fn window_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
     let result = match action.as_str() {
         "drag" => window.start_dragging(),
@@ -1623,6 +1628,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             window_action,
+            begin_provider_login,
             list_thread_metadata,
             list_chats,
             search_chats,

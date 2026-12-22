@@ -19,6 +19,11 @@ export async function saveReleaseReview(review: ReleaseReview): Promise<void> {
   previewReview = structuredClone(review);
 }
 
+export async function beginProviderLogin(providerId: "openai" | "anthropic" | "google"): Promise<void> {
+  if (!isNative) throw new Error("Logowanie do kont dostawców wymaga aplikacji desktopowej.");
+  await invoke("begin_provider_login", { providerId });
+}
+
 export async function generateImage(chatId: string, content: string): Promise<Message | null> {
   if (!isNative) throw new Error("Generowanie obrazu wymaga aplikacji desktopowej.");
   return invoke("generate_image", { chatId, content });
