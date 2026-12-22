@@ -1,12 +1,11 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, ArrowRight, Bot, Check, ChevronDown, CircleHelp, Cpu, ExternalLink, FileText, Plus, Search, ImagePlus, MessageSquare, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Activity, ArrowRight, Bot, Check, ChevronDown, CircleHelp, Cpu, ExternalLink, FileText, FolderPlus, Plus, Search, ImagePlus, MessageSquare, ShieldCheck, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { TeamRunner } from "./TeamRunner";
 import { TitleBar, IconRail, Sidebar, SidebarResize, ChatCanvas, type RailMode } from "./workspace/WorkspaceShell";
 import { Composer } from "./workspace/Composer";
-import vaneIcon from "../assets/vane-icon.png";
 import { MemoryView } from "./MemoryView";
 import { RankingView } from "./RankingView";
 import { McpView } from "./McpView";
@@ -62,7 +61,7 @@ export function App() {
     return () => media.removeEventListener("change", sync);
   }, [preferences.followSystem]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarWidth, setSidebarWidth] = useState(280);
+  const [sidebarWidth, setSidebarWidth] = useState(250);
   const [panelOpen, setPanelOpen] = useState(false);
   const [railMode, setRailMode] = useState<RailMode>("threads");
   const [unreadCount, setUnreadCount] = useState(0);
@@ -347,23 +346,24 @@ export function App() {
               onOpen={chat => void openChat(chat)} onManage={setManagingChat} onNew={() => void newChat()}
               onProject={() => { const name = window.prompt("Nazwa nowego projektu"); if (name?.trim()) void createSpace(name.trim()).then(() => setNotice(`Utworzono projekt „${name.trim()}”.`)).catch(() => setNotice("Nie udało się utworzyć projektu.")); }}
               onSearch={() => setSearchOpen(true)} onProfile={() => { setView("profile"); setTabOpen(true); }} onSettings={() => setSettingsOpen(true)}
+              connected={Boolean(openCodeStatus?.connected)} providerDetail={openCodeStatus?.detail} onReconnect={() => {
+                if (openCodeStatus?.connected) { refreshProviders(); return; }
+                if (openCodeStatus?.detail.startsWith("Wykryto OpenCode")) {
+                  void launchOpenCode().then(() => window.setTimeout(refreshProviders, 900)).catch(error => setNotice(error instanceof Error ? error.message : "Nie udało się uruchomić OpenCode."));
+                  return;
+                }
+                setSettingsProvider("opencode"); setSettingsOpen(true);
+              }}
               onView={next => { setView(next); setTabOpen(true); }} onUnreadCount={setUnreadCount} onTheme={() => setDarkMode(!darkMode)} />
           </div>
           <SidebarResize width={sidebarWidth} onWidth={setSidebarWidth} />
         </>}
         <section className="workspace-main">
-          {view === "chat" && openCodeStatus && <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", borderBottom: "1px solid rgba(255,255,255,.07)", color: "#aeb4bd", fontSize: 12 }}>
-            <span className="router-health-dot" /><b style={{ color: "#e5e7eb" }}>OpenCode</b><span>{openCodeStatus.detail}</span>
-            <button className="tool-pill" onClick={refreshProviders}>Wykryj ponownie</button>
-            {!openCodeStatus.connected && openCodeStatus.detail.startsWith("Wykryto OpenCode") && <button className="tool-pill" onClick={async () => { try { await launchOpenCode(); await new Promise(resolve => window.setTimeout(resolve, 900)); refreshProviders(); } catch (error) { setNotice(error instanceof Error ? error.message : "Nie udało się uruchomić OpenCode."); } }}>Uruchom i połącz</button>}
-            <button className="tool-pill" onClick={() => { setSettingsProvider("opencode"); setSettingsOpen(true); }}>Klucz API / URL</button>
-          </div>}
           <div className="workspace-content">
           {view === "chat" ? (
             <div className="chat-workspace">
               <ChatCanvas empty={!tabOpen || messages.length === 0} emptyContent={<div className="start-screen">
-                <div className="start-heading"><img src={vaneIcon} alt="" /><span className="eyebrow">PRZESTRZEŃ ROBOCZA · LOKALNIE</span><h1>W czym mogę pomóc?</h1><p>Opisz zadanie. Vane Code dobierze model i zachowa rozmowę na tym urządzeniu.</p></div>
-                <div className="start-stats"><div><Activity size={15} /><b>{usage.todayRequests}</b><span>żądań dzisiaj</span></div><div><Cpu size={15} /><b>{usage.localRequests}</b><span>lokalnie</span></div><div><MessageSquare size={15} /><b>{chats.length}</b><span>rozmów</span></div></div>
+                <div className="start-heading"><span className="eyebrow">VANE CODE</span><h1>W czym mogę pomóc?</h1><span className="project-pill"><FolderPlus size={13} />Historia zapisywana lokalnie</span></div>
                 <div className="start-actions"><button onClick={() => { setSettingsProvider("opencode"); setSettingsOpen(true); }}><span className="start-action-icon opencode-mark"><Bot size={17} /></span><span><b>OpenCode</b><small>{openCodeStatus?.detail ?? "Sprawdź lokalne połączenie"}</small></span><ArrowRight size={15} /></button><button onClick={() => void openModelPicker("primary")}><span className="start-action-icon"><Cpu size={17} /></span><span><b>Lokalne modele</b><small>Wybierz Ollama lub inne źródło</small></span><ArrowRight size={15} /></button><button onClick={() => { setView("ranking"); setTabOpen(true); setRailMode("logs"); }}><span className="start-action-icon"><Activity size={17} /></span><span><b>Limity i ranking</b><small>Aktywność oraz wydajność modeli</small></span><ArrowRight size={15} /></button></div>
               </div>}>
                 <div className={`conversation ${compareMode ? "compare" : ""}`}>

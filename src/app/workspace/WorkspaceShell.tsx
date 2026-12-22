@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleHelp, Columns2,
-  Folder, FolderOpen, Inbox, Layers3, ListFilter, Minus, MoreHorizontal,
+  Folder, Inbox, Layers3, ListFilter, Minus, MoreHorizontal,
   PanelLeft, PanelRight, Plus, Search, Settings, Square, ScrollText, Wrench, X,
-  Activity, Bot, Braces, Palette, Sparkles, Gauge, RefreshCw, Users, ClipboardCheck,
+  Bot, Braces, Gauge, RefreshCw, Users, ClipboardCheck,
 } from "lucide-react";
 import vaneIcon from "../../assets/vane-icon.png";
 import { isNative, listSpaces, listThreadMetadata, type ProjectSpace, type ThreadMetadata } from "../../lib/bridge";
@@ -86,18 +86,14 @@ const logViews: { view: ViewKey; label: string; icon: ReactNode }[] = [
   { view: "ranking", label: "Ranking modeli", icon: <Gauge size={16} /> },
   { view: "updates", label: "Aktualizacje", icon: <RefreshCw size={16} /> },
 ];
-const avatarIcons = [Bot, Braces, Palette, Sparkles, Layers3];
-function ThreadAvatar({ id }: { id: string }) {
-  const index = [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % avatarIcons.length;
-  const Icon = avatarIcons[index];
-  return <span className={`thread-avatar avatar-${index}`}><Icon size={16} strokeWidth={1.7} /></span>;
-}
 function shortTime(value: string) {
   const date = new Date(value), now = new Date();
   if (Number.isNaN(date.getTime())) return "";
-  return date.toDateString() === now.toDateString()
-    ? date.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleDateString("pl-PL", { day: "numeric", month: "short" });
+  const hours = Math.floor(Math.max(0, now.getTime() - date.getTime()) / 3_600_000);
+  if (hours < 1) return "teraz";
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `${days} d`;
 }
 function readMarks(): Record<string, string> {
   try { return JSON.parse(localStorage.getItem("vane-code.thread-read.v1") ?? "{}"); } catch { return {}; }
@@ -133,17 +129,13 @@ export function ThreadList({ chats, spaces, metadata, read, activeId, query, unr
           const next = new Set(current); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next;
         })}>
           {closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-          {closed ? <Folder size={14} /> : <FolderOpen size={14} />}<span>{group.name}</span><small>{items.length}</small>
+          <span>{group.name}</span><small>{items.length}</small>
         </button>
         {!closed && items.map(chat => {
           const unread = chat.id !== activeId && read[chat.id] !== chat.updatedAt;
-          const preview = byId.get(chat.id)?.preview?.replace(/\s+/g, " ").trim() || "Brak wiadomości";
           return <div className={`thread-row ${chat.id === activeId ? "selected" : ""}`} key={chat.id}>
-            <button className="thread-open" onClick={() => onOpen(chat)} aria-current={chat.id === activeId ? "true" : undefined}>
-              <ThreadAvatar id={chat.id} /><span className="thread-copy">
-                <span className="thread-line"><b className="truncate">{chat.title}</b><time>{shortTime(chat.updatedAt)}</time></span>
-                <span className="thread-preview truncate">{preview}</span>
-              </span>{unread && <i className="unread-dot" />}
+            <button className="thread-open" title={chat.title} onClick={() => onOpen(chat)} aria-current={chat.id === activeId ? "true" : undefined}>
+              <span className="thread-copy"><span className="thread-line"><b className="truncate">{chat.title}</b><time>{shortTime(chat.updatedAt)}</time></span></span>{unread && <i className="unread-dot" />}
             </button>
             <button className="thread-more" title="Zarządzaj rozmową" aria-label={`Zarządzaj: ${chat.title}`} onClick={() => onManage(chat)}><MoreHorizontal size={15} /></button>
           </div>;
@@ -154,8 +146,9 @@ export function ThreadList({ chats, spaces, metadata, read, activeId, query, unr
   </div>;
 }
 
-export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, onNew, onProject, onSearch, onProfile, onSettings, onView, onUnreadCount, onTheme }: {
+export function Sidebar({ mode, chats, activeId, view, busy, connected, providerDetail, onReconnect, onOpen, onManage, onNew, onProject, onSearch, onProfile, onSettings, onView, onUnreadCount, onTheme }: {
   mode: RailMode; chats: ChatSummary[]; activeId: string; view: ViewKey; busy: boolean;
+  connected: boolean; providerDetail?: string; onReconnect: () => void;
   onOpen: (chat: ChatSummary) => void; onManage: (chat: ChatSummary) => void; onNew: () => void;
   onProject: () => void; onSearch: () => void; onProfile: () => void; onSettings: () => void;
   onView: (view: ViewKey) => void; onUnreadCount: (count: number) => void; onTheme: () => void;
@@ -197,20 +190,17 @@ export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, o
   </aside>;
   return <aside className="workspace-sidebar">
     <div className="sidebar-quick-actions">
-      <button className="quick-primary" onClick={onNew}><Plus size={15} />Nowa rozmowa</button>
+      <button onClick={onNew}><Plus size={15} />Nowa rozmowa</button>
       <button onClick={onProject}><Folder size={15} />Nowy projekt</button>
       <button onClick={onSearch}><Search size={15} />Szukaj</button>
     </div>
-    <div className="sidebar-usage"><span className="usage-spark"><Activity size={13} /></span><span><b>Aktywność lokalna</b><small>Dzisiejsze żądania · {chats.length} rozmów</small></span><span className="usage-meter"><i /></span></div>
+    <button className="sidebar-usage" onClick={onReconnect} title={providerDetail ?? "Stan OpenCode"}><span className={`usage-dot ${connected ? "connected" : ""}`} /><span><b>OpenCode</b><small>{providerDetail ?? (connected ? "Połączono" : "Nie znaleziono")}</small></span><ArrowRight size={13} /></button>
     <div className="sidebar-search-row">
-      <label className="sidebar-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Szukaj rozmów…" aria-label="Szukaj rozmów" /></label>
-      <button className="sidebar-square" title="Nowa rozmowa" aria-label="Nowa rozmowa" onClick={onNew}><Plus size={18} /></button>
-    </div>
-    <div className="sidebar-filters">
-      <div className="filter-tabs"><button className={!unreadOnly ? "active" : ""} onClick={() => setUnreadOnly(false)}>Wszystkie</button>
-        <button className={unreadOnly ? "active" : ""} onClick={() => setUnreadOnly(true)}>Nieprzeczytane</button></div>
-      <div className="filter-menu-wrap" ref={menuRef}><button className="sidebar-square" title="Sortowanie i filtry" aria-label="Sortowanie i filtry" aria-expanded={menu} onClick={() => setMenu(!menu)}><ListFilter size={16} /></button>
+      <label className="sidebar-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filtruj rozmowy" aria-label="Filtruj rozmowy" /></label>
+      <div className="filter-menu-wrap" ref={menuRef}><button className="sidebar-square" title="Filtry rozmów" aria-label="Filtry rozmów" aria-expanded={menu} onClick={() => setMenu(!menu)}><ListFilter size={15} /></button>
         {menu && <div className="workspace-popover">
+          <button onClick={() => { setUnreadOnly(false); setMenu(false); }}>Wszystkie { !unreadOnly && "✓"}</button>
+          <button onClick={() => { setUnreadOnly(true); setMenu(false); }}>Nieprzeczytane { unreadOnly && "✓"}</button>
           <button onClick={() => { setSort("recent"); setMenu(false); }}>Ostatnio zmienione {sort === "recent" && "✓"}</button>
           <button onClick={() => { setSort("title"); setMenu(false); }}>Alfabetycznie {sort === "title" && "✓"}</button>
           <button onClick={() => { const next = Object.fromEntries(chats.map(c => [c.id, c.updatedAt])); setRead(next); writeMarks(next); setMenu(false); }}>Oznacz wszystkie jako przeczytane</button>
@@ -220,7 +210,6 @@ export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, o
     <ThreadList chats={chats} spaces={spaces} metadata={metadata} read={read} activeId={activeId} query={query.trim()}
       unreadOnly={unreadOnly} sort={sort} onOpen={onOpen} onManage={onManage} />
     <div className="sidebar-footer">
-      <div className="sidebar-week" aria-label="Aktywność w ostatnim tygodniu">{"Pn Wt Śr Cz Pt So Nd".split(" ").map((day, i) => <span key={day} className={i < Math.min(chats.length, 7) ? "on" : ""} title={day}>{day.slice(0, 1)}</span>)}</div>
       <button className="sidebar-profile" onClick={onProfile}><span className="rail-avatar">VC</span><span><b>Profil</b><small>Dane na tym urządzeniu</small></span><ChevronRight size={14} /></button>
       <button className="sidebar-action" onClick={onSettings}><Settings size={15} />Ustawienia i dostawcy<ArrowRight size={14} /></button>
     </div>

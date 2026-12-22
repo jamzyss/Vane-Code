@@ -165,3 +165,7 @@ Naprawiono wykrywanie OpenCode Desktop na Windows przez jego osadzony CLI w LOCA
 ## Wersja desktopowa 0.10.0
 
 Przebudowano przestrzeń roboczą: dodano przełącznik Code/Chat, szybkie akcje i skróty w pasku bocznym oraz ekran startowy z lokalnymi statystykami i wejściami do OpenCode, modeli i rankingu. Zachowano dotychczasowe komendy Tauri i przepływ rozmów.
+
+## Wersja desktopowa 0.11.0
+
+Uproszczono obszar roboczy: lista rozmów pokazuje tytuły i wiek, filtry przeniesiono do menu, a status OpenCode znalazł się w sidebarze. Ekran startowy i composer dostały większy, spokojniejszy układ; zachowano istniejące rozmowy, modele, ustawienia i integracje.

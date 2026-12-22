@@ -82,6 +82,7 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
           catch { setStatus("Nie udało się odczytać pliku."); }
         }} />
       <textarea ref={textarea} value={value} aria-label="Wiadomość" rows={1}
+        title="Enter — wyślij · Shift + Enter — nowa linia · / — polecenia · @ — kontekst"
         placeholder={imageMode && !compareMode ? "Opisz obraz…" : "Napisz wiadomość…"}
         onChange={e => { setValue(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`; }}
         onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
