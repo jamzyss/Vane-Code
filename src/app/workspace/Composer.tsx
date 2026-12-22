@@ -9,11 +9,11 @@ type SpeechEngine = {
 type SpeechConstructor = new () => SpeechEngine;
 
 export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onCompare, compareMode,
-  onSettings, modelLabel, onMcp, mcpCount, mode, profileLabel }: {
+  onSettings, modelLabel, onMcp, mcpCount, mode, profileLabel, projectPath, onProject }: {
   canStop: boolean; onStop: () => void; initialDraft: string; onSubmit: (text: string, image?: boolean) => void;
   busy: boolean; onCompare: () => void; compareMode: boolean; onSettings: () => void; modelLabel?: string;
   onMcp: () => void; mcpCount: number;
-  mode: "code" | "chat"; profileLabel: string;
+  mode: "code" | "chat"; profileLabel: string; projectPath: string; onProject: () => void;
 }) {
   const [value, setValue] = useState(initialDraft);
   const [imageMode, setImageMode] = useState(false);
@@ -69,6 +69,7 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
           <button onClick={() => { file.current?.click(); setMenu(false); }}><Plus size={15} />Dodaj plik tekstowy</button>
           <button onClick={() => { onSettings(); setMenu(false); }}><SlidersHorizontal size={15} />Wybierz model</button>
           <button onClick={() => { onMcp(); setMenu(false); }}><Command size={15} />Narzędzia MCP</button>
+          <button onClick={() => { onProject(); setMenu(false); }}><Plus size={15} />Repozytorium projektu</button>
           <button onClick={() => { setImageMode(!imageMode); setMenu(false); }}><ImagePlus size={15} />Generowanie obrazu {imageMode && <Check size={13} />}</button>
           <button onClick={() => { setImageMode(false); onCompare(); setMenu(false); }}><GitCompareArrows size={15} />Porównaj modele {compareMode && <Check size={13} />}</button>
         </div>}
@@ -93,6 +94,6 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
         {canStop ? <span className="stop-square" /> : <ArrowUp size={18} />}</button>
     </div>
     <div className="composer-meta"><div className="composer-meta-left"><button title="Wybierz model i sprawdź jego źródło" onClick={onSettings}>{modelLabel ?? "Auto"} {compareMode ? "· Porównanie" : ""} {mcpCount ? `· MCP ${mcpCount}` : ""}</button>
-      <span className="composer-profile">· {profileLabel}</span></div><div className="composer-meta-right"><span className="composer-hints"><kbd>/</kbd> polecenia <kbd>@</kbd> kontekst · Enter wyślij · Shift+Enter nowa linia</span>{mode === "code" && <code className="composer-mode-state">Code · folder niewybrany · Git niedostępny</code>}</div></div>
+      <span className="composer-profile">· {profileLabel}</span></div><div className="composer-meta-right"><span className="composer-hints"><kbd>/</kbd> polecenia <kbd>@</kbd> kontekst · Enter wyślij · Shift+Enter nowa linia</span>{mode === "code" && <code className="composer-mode-state" title={projectPath}>{projectPath ? `Code · ${projectPath}` : "Code · folder projektu niewybrany"}</code>}</div></div>
   </div>;
 }

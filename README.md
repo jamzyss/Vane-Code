@@ -1,5 +1,9 @@
 # Vane Code
 
+## 0.13.0
+- Dodano prywatne wskazanie lokalnego repozytorium i ograniczone dołączanie wybranych plików źródłowych do rozmów w trybie Code.
+- Model może analizować repozytorium i przygotować proponowane poprawki; aplikacja nie uruchamia poleceń ani nie zapisuje zmian w repozytorium.
+
 Lokalna aplikacja desktopowa do rozmów z modelami AI. Interfejs działa w React, a aplikacja Windows korzysta z Tauri i Rust.
 
 ## Uruchomienie interfejsu

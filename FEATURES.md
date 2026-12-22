@@ -35,3 +35,9 @@ Run scope: Playwright against the React/Vite preview in the isolated `ui-audit/a
 | Other screens | Ranking, memory, teams, MCP, review interactions | NOT TESTED end to end |
 
 The original prompt asks for every control to pass in a running Tauri app. That acceptance condition is **not met**: the available native window was already running without CDP, and a second WebView could not be created. The preview-only checks above do not substitute for the remaining native tests.
+# Wydanie 0.13.0 — praca nad repozytorium
+
+- `+` → `Repozytorium projektu`: wskazanie lub odłączenie lokalnego folderu — backend waliduje folder i zachowuje ścieżkę w lokalnym SQLite.
+- Tryb `Code`: przekazanie ograniczonego, lokalnie odczytanego kontekstu repozytorium do czatu — weryfikacja: `cargo check` i build frontendu.
+- Model przygotowuje propozycję do ręcznego zastosowania; nie ma automatycznego zapisu plików ani uruchamiania poleceń.
+- Ręczny wybór rzeczywistego folderu i odpowiedź providera nie zostały przetestowane w natywnym oknie podczas tego wydania.

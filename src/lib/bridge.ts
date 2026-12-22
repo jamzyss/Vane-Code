@@ -5,6 +5,14 @@ import initialRanking from "../../src-tauri/resources/ranking.v1.json";
 
 export const isNative = isTauri();
 
+export async function getCodeProject(): Promise<string> {
+  return isNative ? (await invoke<string | null>("get_code_project") ?? "") : "";
+}
+export async function setCodeProject(path: string): Promise<string> {
+  if (!isNative) throw new Error("Połączenie folderu repozytorium wymaga aplikacji desktopowej.");
+  return await invoke<string | null>("set_code_project", { path: path.trim() }) ?? "";
+}
+
 export async function runRouterReview(): Promise<RegressionResult[]> {
   if (!isNative) throw new Error("Testy wymagają aplikacji desktopowej.");
   return invoke("run_router_review");
@@ -150,11 +158,12 @@ export async function sendMessage(
   roleId?: string,
   mcpServerIds: string[] = [],
   includeProjectContext = true,
+  includeCodeProject = false,
 ): Promise<void> {
   if (isNative) {
     const unlisten = await listen<ChatDelta>("chat:delta", (event) => { if (event.payload.chatId === chatId) onDelta(event.payload); });
     try {
-      await invoke("send_message", { chatId, content, model: model ?? null, roleId: roleId ?? null, mcpServerIds, includeProjectContext });
+      await invoke("send_message", { chatId, content, model: model ?? null, roleId: roleId ?? null, mcpServerIds, includeProjectContext, includeCodeProject });
     } finally {
       unlisten();
     }

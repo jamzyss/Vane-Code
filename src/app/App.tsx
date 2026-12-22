@@ -18,6 +18,7 @@ import { readUiPreferences, writeUiPreferences } from "../lib/preferences";
 import {
   assignChatSpace, createSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, getOpenCodeUrl, saveOpenCodeUrl, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
   registerLocalModels, stopGeneration, saveApiKey, saveOllamaUrl, saveRole, sendMessage,
+  getCodeProject, setCodeProject,
 } from "../lib/bridge";
 import type { AgentRole, ChatDelta, ChatSummary, Message, ModelOption, ProviderStatus, UsageSummary, ViewKey } from "../lib/types";
 
@@ -36,6 +37,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsProvider = "ollama";
   const [projectOpen, setProjectOpen] = useState(false);
+  const [selfProjectOpen, setSelfProjectOpen] = useState(false);
+  const [selfProjectPath, setSelfProjectPath] = useState("");
   const [spacesVersion, setSpacesVersion] = useState(0);
   const [localProfile, setLocalProfile] = useState<LocalProfile | null>(null);
   useEffect(() => {
@@ -50,6 +53,7 @@ export function App() {
     }).catch(() => {});
     return () => { active = false; };
   }, []);
+  useEffect(() => { void getCodeProject().then(setSelfProjectPath).catch(() => {}); }, []);
   const [helpOpen, setHelpOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingStep, setOnboardingStep] = useState(0);
@@ -269,7 +273,7 @@ export function App() {
       } else if (compareMode && selectedModel && compareModel) {
         await compareMessage(chat.id, content, [selectedModel, compareModel], applyDelta);
       } else {
-        await sendMessage(chat.id, content, applyDelta, selectedModel ?? undefined, activeRole?.id, mcpIds);
+        await sendMessage(chat.id, content, applyDelta, selectedModel ?? undefined, activeRole?.id, mcpIds, true, workspaceMode === "code");
       }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Nie udało się wysłać wiadomości.");
@@ -345,6 +349,7 @@ export function App() {
       }} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
       compareMode={compareMode} onSettings={() => void openModelPicker("primary")}
       mode={workspaceMode} profileLabel={activeRole?.name ?? "Domyślny profil"}
+      projectPath={selfProjectPath} onProject={() => setSelfProjectOpen(true)}
       modelLabel={selectedModel ? `${selectedModel.modelId} · ${selectedModel.providerId}` : "Auto · router"} />
   </div>;
 
@@ -438,9 +443,28 @@ export function App() {
       <AnimatePresence>{projectOpen && <ProjectDialog onClose={() => setProjectOpen(false)} onCreate={async name => {
         await createSpace(name); setSpacesVersion(value => value + 1); setProjectOpen(false); setNotice(`Utworzono projekt „${name}”.`);
       }} />}</AnimatePresence>
+      <AnimatePresence>{selfProjectOpen && <SelfProjectDialog initialPath={selfProjectPath} onClose={() => setSelfProjectOpen(false)} onSave={async path => {
+        try { const saved = await setCodeProject(path); setSelfProjectPath(saved); setSelfProjectOpen(false); setNotice(saved ? "Repozytorium połączone. Wybrane pliki będą dołączane lokalnie do rozmów w trybie Code." : "Odłączono repozytorium projektu."); }
+        catch (error) { setNotice(error instanceof Error ? error.message : "Nie udało się połączyć folderu."); }
+      }} />}</AnimatePresence>
       <AnimatePresence>{notice && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="toast"><CircleHelp size={15} />{notice}<button onClick={() => setNotice("")}><X size={14} /></button></motion.div>}</AnimatePresence>
     </main>
   );
+}
+
+function SelfProjectDialog({ initialPath, onSave, onClose }: { initialPath: string; onSave: (path: string) => void; onClose: () => void }) {
+  const [path, setPath] = useState(initialPath);
+  return <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="settings-dialog model-dialog" role="dialog" aria-modal="true" aria-label="Połącz repozytorium projektu">
+      <header className="dialog-header"><div><span className="eyebrow">PRYWATNY TRYB CODE</span><h2>Repozytorium projektu</h2></div><button className="icon-button" aria-label="Zamknij" onClick={onClose}><X size={16} /></button></header>
+      <div className="memory-editor">
+        <p>Wskaż lokalny folder Vane Code. Do modelu trafi ograniczony zestaw plików źródłowych wyłącznie w kontekście rozmowy. Nic nie jest wysyłane do serwera Vane Code ani zapisywane jako telemetria.</p>
+        <label className="settings-field"><span>Ścieżka folderu</span><input autoFocus value={path} onChange={event => setPath(event.target.value)} placeholder="C:\\Users\\Jakub\\Pictures\\gauno" onKeyDown={event => { if (event.key === "Enter") onSave(path); }} /></label>
+        <p className="field-help">Model może analizować repozytorium i przygotować poprawki do ręcznego zastosowania. Nie uruchamia poleceń ani nie zapisuje zmian w plikach.</p>
+      </div>
+      <div className="dialog-footer"><button onClick={() => onSave("")}>Odłącz folder</button><button disabled={!path.trim()} onClick={() => onSave(path)}>Połącz folder</button></div>
+    </section>
+  </motion.div>;
 }
 
 function McpPicker({ selected, onSave, onClose, onManage }: {
