@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { TeamRunner } from "./TeamRunner";
 import { TitleBar, IconRail, Sidebar, SidebarResize, ChatCanvas, type RailMode } from "./workspace/WorkspaceShell";
 import { Composer } from "./workspace/Composer";
+import vaneIcon from "../assets/vane-icon.png";
 import { MemoryView } from "./MemoryView";
 import { RankingView } from "./RankingView";
 import { McpView } from "./McpView";
@@ -16,7 +17,7 @@ import { getProfile, updateProfile, type LocalProfile } from "../lib/localSettin
 import { conversationMarkdown } from "../lib/conversationMarkdown";
 import { readUiPreferences, writeUiPreferences } from "../lib/preferences";
 import {
-  assignChatSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, getOpenCodeUrl, saveOpenCodeUrl, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
+  assignChatSpace, createSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, getOpenCodeUrl, saveOpenCodeUrl, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
   registerLocalModels, stopGeneration, saveApiKey, saveOllamaUrl, saveRole, sendMessage,
 } from "../lib/bridge";
 import type { AgentRole, ChatDelta, ChatSummary, Message, ModelOption, ProviderStatus, UsageSummary, ViewKey } from "../lib/types";
@@ -30,6 +31,7 @@ export function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [view, setView] = useState<ViewKey>("chat");
+  const [workspaceMode, setWorkspaceMode] = useState<"code" | "chat">("code");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsProvider, setSettingsProvider] = useState("ollama");
   const [localProfile, setLocalProfile] = useState<LocalProfile | null>(null);
@@ -332,7 +334,7 @@ export function App() {
         tabOpen={tabOpen} canBack={historyIndex > 0} canForward={historyIndex < history.current.length - 1}
         sidebarOpen={sidebarOpen} panelOpen={panelOpen} onBack={() => moveHistory(-1)} onForward={() => moveHistory(1)}
         onSidebar={() => setSidebarOpen(v => !v)} onPanel={() => setPanelOpen(v => !v)}
-        onCloseTab={() => { setTabOpen(false); setView("chat"); setRailMode("threads"); }} />
+        onMode={setWorkspaceMode} mode={workspaceMode} onCloseTab={() => { setTabOpen(false); setView("chat"); setRailMode("threads"); }} />
       <div className="workspace-body">
         <IconRail mode={railMode} unread={unreadCount} initials={localProfile?.initials || initials}
           color={localProfile?.color} connected={connectedCount > 0}
@@ -343,6 +345,8 @@ export function App() {
           <div className="sidebar-size" style={{ width: sidebarWidth }}>
             <Sidebar mode={railMode} chats={chats} activeId={tabOpen && view === "chat" ? activeChat.id : ""} view={view} busy={busy}
               onOpen={chat => void openChat(chat)} onManage={setManagingChat} onNew={() => void newChat()}
+              onProject={() => { const name = window.prompt("Nazwa nowego projektu"); if (name?.trim()) void createSpace(name.trim()).then(() => setNotice(`Utworzono projekt „${name.trim()}”.`)).catch(() => setNotice("Nie udało się utworzyć projektu.")); }}
+              onSearch={() => setSearchOpen(true)} onProfile={() => { setView("profile"); setTabOpen(true); }} onSettings={() => setSettingsOpen(true)}
               onView={next => { setView(next); setTabOpen(true); }} onUnreadCount={setUnreadCount} onTheme={() => setDarkMode(!darkMode)} />
           </div>
           <SidebarResize width={sidebarWidth} onWidth={setSidebarWidth} />
@@ -357,7 +361,11 @@ export function App() {
           <div className="workspace-content">
           {view === "chat" ? (
             <div className="chat-workspace">
-              <ChatCanvas empty={!tabOpen || messages.length === 0}>
+              <ChatCanvas empty={!tabOpen || messages.length === 0} emptyContent={<div className="start-screen">
+                <div className="start-heading"><img src={vaneIcon} alt="" /><span className="eyebrow">PRZESTRZEŃ ROBOCZA · LOKALNIE</span><h1>W czym mogę pomóc?</h1><p>Opisz zadanie. Vane Code dobierze model i zachowa rozmowę na tym urządzeniu.</p></div>
+                <div className="start-stats"><div><Activity size={15} /><b>{usage.todayRequests}</b><span>żądań dzisiaj</span></div><div><Cpu size={15} /><b>{usage.localRequests}</b><span>lokalnie</span></div><div><MessageSquare size={15} /><b>{chats.length}</b><span>rozmów</span></div></div>
+                <div className="start-actions"><button onClick={() => { setSettingsProvider("opencode"); setSettingsOpen(true); }}><span className="start-action-icon opencode-mark"><Bot size={17} /></span><span><b>OpenCode</b><small>{openCodeStatus?.detail ?? "Sprawdź lokalne połączenie"}</small></span><ArrowRight size={15} /></button><button onClick={() => void openModelPicker("primary")}><span className="start-action-icon"><Cpu size={17} /></span><span><b>Lokalne modele</b><small>Wybierz Ollama lub inne źródło</small></span><ArrowRight size={15} /></button><button onClick={() => { setView("ranking"); setTabOpen(true); setRailMode("logs"); }}><span className="start-action-icon"><Activity size={17} /></span><span><b>Limity i ranking</b><small>Aktywność oraz wydajność modeli</small></span><ArrowRight size={15} /></button></div>
+              </div>}>
                 <div className={`conversation ${compareMode ? "compare" : ""}`}>
                   <div className="message-list">
                     {messages.map((message, index) => {
@@ -378,7 +386,8 @@ export function App() {
                     if (tabOpen) void submit(text, image);
                     else void newChat().then(chat => submit(text, image, chat)).catch(() => setNotice("Nie udało się utworzyć rozmowy."));
                   }} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
-                  compareMode={compareMode} onSettings={() => void openModelPicker("primary")} modelLabel={selectedModel?.modelId} />
+                  compareMode={compareMode} onSettings={() => void openModelPicker("primary")} modelLabel={selectedModel?.modelId}
+                  mode={workspaceMode} onMode={setWorkspaceMode} profileLabel={activeRole?.name ?? "Domyślny profil"} />
               </div>
             </div>
           ) : view === "profile" ? <ProfileView onProfileChange={(p) => { setLocalProfile(p); setPreferences(current => ({ ...current, displayName: p.name })); }} /> : view === "updates" ? <UpdatesView busy={busy} onDiagnose={prompt => { setDraftPrompt(prompt); setCompareMode(false); setView("chat"); setTabOpen(true); setRailMode("threads"); }} /> : view === "ranking" ? <RankingView onRunBenchmark={(prompt, model) => {

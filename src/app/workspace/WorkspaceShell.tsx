@@ -4,7 +4,7 @@ import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleHelp, Columns2,
   Folder, FolderOpen, Inbox, Layers3, ListFilter, Minus, MoreHorizontal,
   PanelLeft, PanelRight, Plus, Search, Settings, Square, ScrollText, Wrench, X,
-  Bot, Braces, Palette, Sparkles, Gauge, RefreshCw, Users, ClipboardCheck,
+  Activity, Bot, Braces, Palette, Sparkles, Gauge, RefreshCw, Users, ClipboardCheck,
 } from "lucide-react";
 import vaneIcon from "../../assets/vane-icon.png";
 import { isNative, listSpaces, listThreadMetadata, type ProjectSpace, type ThreadMetadata } from "../../lib/bridge";
@@ -17,8 +17,9 @@ const windowAction = (action: WindowAction) => {
 };
 
 export function TitleBar({ title, tabOpen, canBack, canForward, sidebarOpen, panelOpen,
-  onBack, onForward, onSidebar, onPanel, onCloseTab }: {
+  mode, onMode, onBack, onForward, onSidebar, onPanel, onCloseTab }: {
   title: string; tabOpen: boolean; canBack: boolean; canForward: boolean; sidebarOpen: boolean; panelOpen: boolean;
+  mode: "code" | "chat"; onMode: (mode: "code" | "chat") => void;
   onBack: () => void; onForward: () => void; onSidebar: () => void; onPanel: () => void; onCloseTab: () => void;
 }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -36,6 +37,10 @@ export function TitleBar({ title, tabOpen, canBack, canForward, sidebarOpen, pan
     <div className="title-nav">
       <button title="Wstecz" aria-label="Wstecz" disabled={!canBack} onClick={onBack}><ArrowLeft size={15} /></button>
       <button title="Dalej" aria-label="Dalej" disabled={!canForward} onClick={onForward}><ArrowRight size={15} /></button>
+    </div>
+    <div className="title-mode" role="group" aria-label="Tryb pracy">
+      <button className={mode === "code" ? "active" : ""} aria-pressed={mode === "code"} onClick={() => onMode("code")}><Braces size={13} />Code</button>
+      <button className={mode === "chat" ? "active" : ""} aria-pressed={mode === "chat"} onClick={() => onMode("chat")}><Bot size={13} />Chat</button>
     </div>
     <button className={sidebarOpen ? "pressed" : ""} title="Pokaż lub ukryj pasek boczny" aria-label="Pasek boczny" aria-pressed={sidebarOpen} onClick={onSidebar}><PanelLeft size={16} /></button>
     <button className={panelOpen ? "pressed" : ""} title="Pokaż lub ukryj panel szczegółów" aria-label="Panel szczegółów" aria-pressed={panelOpen} onClick={onPanel}><PanelRight size={16} /></button>
@@ -149,9 +154,10 @@ export function ThreadList({ chats, spaces, metadata, read, activeId, query, unr
   </div>;
 }
 
-export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, onNew, onView, onUnreadCount, onTheme }: {
+export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, onNew, onProject, onSearch, onProfile, onSettings, onView, onUnreadCount, onTheme }: {
   mode: RailMode; chats: ChatSummary[]; activeId: string; view: ViewKey; busy: boolean;
   onOpen: (chat: ChatSummary) => void; onManage: (chat: ChatSummary) => void; onNew: () => void;
+  onProject: () => void; onSearch: () => void; onProfile: () => void; onSettings: () => void;
   onView: (view: ViewKey) => void; onUnreadCount: (count: number) => void; onTheme: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -190,6 +196,12 @@ export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, o
     </div>
   </aside>;
   return <aside className="workspace-sidebar">
+    <div className="sidebar-quick-actions">
+      <button className="quick-primary" onClick={onNew}><Plus size={15} />Nowa rozmowa</button>
+      <button onClick={onProject}><Folder size={15} />Nowy projekt</button>
+      <button onClick={onSearch}><Search size={15} />Szukaj</button>
+    </div>
+    <div className="sidebar-usage"><span className="usage-spark"><Activity size={13} /></span><span><b>Aktywność lokalna</b><small>Dzisiejsze żądania · {chats.length} rozmów</small></span><span className="usage-meter"><i /></span></div>
     <div className="sidebar-search-row">
       <label className="sidebar-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Szukaj rozmów…" aria-label="Szukaj rozmów" /></label>
       <button className="sidebar-square" title="Nowa rozmowa" aria-label="Nowa rozmowa" onClick={onNew}><Plus size={18} /></button>
@@ -207,6 +219,11 @@ export function Sidebar({ mode, chats, activeId, view, busy, onOpen, onManage, o
     </div>
     <ThreadList chats={chats} spaces={spaces} metadata={metadata} read={read} activeId={activeId} query={query.trim()}
       unreadOnly={unreadOnly} sort={sort} onOpen={onOpen} onManage={onManage} />
+    <div className="sidebar-footer">
+      <div className="sidebar-week" aria-label="Aktywność w ostatnim tygodniu">{"Pn Wt Śr Cz Pt So Nd".split(" ").map((day, i) => <span key={day} className={i < Math.min(chats.length, 7) ? "on" : ""} title={day}>{day.slice(0, 1)}</span>)}</div>
+      <button className="sidebar-profile" onClick={onProfile}><span className="rail-avatar">VC</span><span><b>Profil</b><small>Dane na tym urządzeniu</small></span><ChevronRight size={14} /></button>
+      <button className="sidebar-action" onClick={onSettings}><Settings size={15} />Ustawienia i dostawcy<ArrowRight size={14} /></button>
+    </div>
   </aside>;
 }
 
@@ -220,8 +237,8 @@ export function SidebarResize({ width, onWidth }: { width: number; onWidth: (wid
     onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); onWidth(Math.max(230, Math.min(420, width + (e.key === "ArrowLeft" ? -10 : 10)))); } }} />;
 }
 
-export function ChatCanvas({ empty, children }: { empty: boolean; children: ReactNode }) {
+export function ChatCanvas({ empty, children, emptyContent }: { empty: boolean; children: ReactNode; emptyContent?: ReactNode }) {
   return <div className="chat-canvas">
-    {empty ? <div className="canvas-empty"><img src={vaneIcon} alt="" /><h1>W czym mogę pomóc?</h1></div> : children}
+    {empty ? emptyContent ?? <div className="canvas-empty"><img src={vaneIcon} alt="" /><h1>W czym mogę pomóc?</h1></div> : children}
   </div>;
 }

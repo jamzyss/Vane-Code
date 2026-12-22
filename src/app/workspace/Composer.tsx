@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Command, GitCompareArrows, ImagePlus, Mic, Plus, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, Braces, Check, Command, GitCompareArrows, ImagePlus, MessageSquare, Mic, Plus, SlidersHorizontal, X } from "lucide-react";
 
 type SpeechResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
 type SpeechEngine = {
@@ -9,10 +9,11 @@ type SpeechEngine = {
 type SpeechConstructor = new () => SpeechEngine;
 
 export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onCompare, compareMode,
-  onSettings, modelLabel, onMcp, mcpCount }: {
+  onSettings, modelLabel, onMcp, mcpCount, mode, onMode, profileLabel }: {
   canStop: boolean; onStop: () => void; initialDraft: string; onSubmit: (text: string, image?: boolean) => void;
   busy: boolean; onCompare: () => void; compareMode: boolean; onSettings: () => void; modelLabel?: string;
   onMcp: () => void; mcpCount: number;
+  mode: "code" | "chat"; onMode: (mode: "code" | "chat") => void; profileLabel: string;
 }) {
   const [value, setValue] = useState(initialDraft);
   const [imageMode, setImageMode] = useState(false);
@@ -90,7 +91,7 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
         disabled={!canStop && (busy || (!value.trim() && !attachment))} onClick={canStop ? onStop : submit}>
         {canStop ? <span className="stop-square" /> : <ArrowUp size={18} />}</button>
     </div>
-    <div className="composer-meta"><button onClick={onSettings}><span className="model-indicator" />{modelLabel ?? "Auto"} {compareMode ? "· Porównanie" : ""} {mcpCount ? `· MCP ${mcpCount}` : ""}</button>
-      <span>Enter — wyślij · Shift + Enter — nowa linia</span></div>
+    <div className="composer-meta"><div className="composer-meta-left"><button onClick={onSettings}><span className="model-indicator" />{modelLabel ?? "Auto"} {compareMode ? "· Porównanie" : ""} {mcpCount ? `· MCP ${mcpCount}` : ""}</button>
+      <span className="composer-profile">· {profileLabel}</span></div><div className="composer-meta-right"><span className="composer-hints"><kbd>/</kbd> polecenia <kbd>@</kbd> kontekst</span><span>Enter — wyślij · Shift + Enter — nowa linia</span><div className="composer-mode"><button className={mode === "code" ? "active" : ""} onClick={() => onMode("code")} title="Tryb Code"><Braces size={12} />Code</button><button className={mode === "chat" ? "active" : ""} onClick={() => onMode("chat")} title="Tryb Chat"><MessageSquare size={12} />Chat</button></div></div></div>
   </div>;
 }

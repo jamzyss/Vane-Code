@@ -161,3 +161,7 @@ Dodano automatyczne wykrywanie endpointu OpenCode, odczyt modeli z API z fallbac
 ## Wersja desktopowa 0.9.0
 
 Naprawiono wykrywanie OpenCode Desktop na Windows przez jego osadzony CLI w LOCALAPPDATA/Programs/ai.opencode.desktop/resources/opencode-cli.exe.
+
+## Wersja desktopowa 0.10.0
+
+Przebudowano przestrzeń roboczą: dodano przełącznik Code/Chat, szybkie akcje i skróty w pasku bocznym oraz ekran startowy z lokalnymi statystykami i wejściami do OpenCode, modeli i rankingu. Zachowano dotychczasowe komendy Tauri i przepływ rozmów.
