@@ -157,3 +157,7 @@ Rozszerzono wykrywanie OpenCode i dodano override ścieżki binarki, uruchamiani
 ## Wersja desktopowa 0.8.0
 
 Dodano automatyczne wykrywanie endpointu OpenCode, odczyt modeli z API z fallbackiem do CLI, generowanie przez lokalne API, uruchamianie usługi w tle oraz panel statusu z konfiguracją URL i binarki.
+
+## Wersja desktopowa 0.9.0
+
+Naprawiono wykrywanie OpenCode Desktop na Windows przez jego osadzony CLI w LOCALAPPDATA/Programs/ai.opencode.desktop/resources/opencode-cli.exe.

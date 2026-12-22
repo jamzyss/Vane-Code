@@ -47,8 +47,14 @@ pub fn find_executable() -> Option<PathBuf> {
     }
     #[cfg(windows)]
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        candidates.push(PathBuf::from(&local).join("Programs/OpenCode/opencode.exe"));
-        candidates.push(PathBuf::from(local).join("Microsoft/WinGet/Links/opencode.exe"));
+        let local = PathBuf::from(local);
+        candidates.extend([
+            // The Windows desktop app bundles its own CLI outside PATH.
+            local.join("Programs/ai.opencode.desktop/resources/opencode-cli.exe"),
+            local.join("Programs/OpenCode/resources/opencode-cli.exe"),
+            local.join("Programs/OpenCode/opencode.exe"),
+            local.join("Microsoft/WinGet/Links/opencode.exe"),
+        ]);
     }
     #[cfg(target_os = "macos")]
     candidates.extend([
