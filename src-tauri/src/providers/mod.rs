@@ -3,10 +3,10 @@ use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::{pin::Pin, time::Duration};
 
-pub mod openai;
-pub mod ollama;
 pub mod anthropic;
 pub mod gemini;
+pub mod ollama;
+pub mod openai;
 
 pub(crate) fn json_sse(
     response: ProviderResponse,
@@ -47,7 +47,10 @@ impl LineBuffer {
         let mut lines = Vec::new();
         while let Some(end) = self.bytes.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = self.bytes.drain(..=end).collect();
-            lines.push(String::from_utf8(line).map_err(|error| ProviderError::Decode(error.to_string()))?);
+            lines.push(
+                String::from_utf8(line)
+                    .map_err(|error| ProviderError::Decode(error.to_string()))?,
+            );
         }
         Ok(lines)
     }
@@ -74,25 +77,37 @@ mod line_buffer_tests {
     }
 }
 
-pub type ProviderStream =
-    Pin<Box<dyn Stream<Item = Result<StreamEvent, ProviderError>> + Send>>;
+pub type ProviderStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, ProviderError>> + Send>>;
 
 /// Wait for visible output before committing to a provider.
-pub async fn first_text(mut stream: ProviderStream) -> Result<(String, ProviderStream), ProviderError> {
+pub async fn first_text(
+    mut stream: ProviderStream,
+) -> Result<(String, ProviderStream), ProviderError> {
     let (mut input, mut output) = (None, None);
     while let Some(event) = stream.next().await {
         let event = event?;
-        if event.input_tokens.is_some() { input = event.input_tokens; }
-        if event.output_tokens.is_some() { output = event.output_tokens; }
+        if event.input_tokens.is_some() {
+            input = event.input_tokens;
+        }
+        if event.output_tokens.is_some() {
+            output = event.output_tokens;
+        }
         if !event.delta.is_empty() {
             if input.is_some() || output.is_some() {
-                let usage = StreamEvent { delta: String::new(), done: false, input_tokens: input, output_tokens: output };
+                let usage = StreamEvent {
+                    delta: String::new(),
+                    done: false,
+                    input_tokens: input,
+                    output_tokens: output,
+                };
                 let rest = futures_util::stream::once(async move { Ok(usage) }).chain(stream);
                 return Ok((event.delta, Box::pin(rest)));
             }
             return Ok((event.delta, stream));
         }
-        if event.done { break; }
+        if event.done {
+            break;
+        }
     }
     Err(ProviderError::EmptyResponse)
 }
@@ -115,7 +130,6 @@ pub struct SendRequest {
 
 pub struct ProviderResponse {
     pub http: reqwest::Response,
-    pub provider_id: &'static str,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -134,8 +148,6 @@ pub enum ProviderError {
     Request(String),
     #[error("authentication failed")]
     Authentication,
-    #[error("model is unavailable: {0}")]
-    ModelUnavailable(String),
     #[error("response could not be decoded: {0}")]
     Decode(String),
 }
@@ -146,11 +158,18 @@ mod stream_tests {
 
     #[tokio::test]
     async fn first_text_preserves_remaining_events() {
-        let event = |delta: &str, done| Ok(StreamEvent {
-            delta: delta.to_owned(), done, input_tokens: None, output_tokens: None,
-        });
+        let event = |delta: &str, done| {
+            Ok(StreamEvent {
+                delta: delta.to_owned(),
+                done,
+                input_tokens: None,
+                output_tokens: None,
+            })
+        };
         let stream: ProviderStream = Box::pin(futures_util::stream::iter(vec![
-            event("", false), event("Cześć", false), event("!", true),
+            event("", false),
+            event("Cześć", false),
+            event("!", true),
         ]));
         let (first, mut rest) = first_text(stream).await.unwrap();
         assert_eq!(first, "Cześć");
@@ -160,17 +179,22 @@ mod stream_tests {
     #[tokio::test]
     async fn empty_or_failed_stream_can_be_retried() {
         let empty: ProviderStream = Box::pin(futures_util::stream::empty());
-        assert!(matches!(first_text(empty).await, Err(ProviderError::EmptyResponse)));
-        let failed: ProviderStream = Box::pin(futures_util::stream::iter(vec![
-            Err(ProviderError::Decode("fragment".to_owned())),
-        ]));
-        assert!(matches!(first_text(failed).await, Err(ProviderError::Decode(_))));
+        assert!(matches!(
+            first_text(empty).await,
+            Err(ProviderError::EmptyResponse)
+        ));
+        let failed: ProviderStream = Box::pin(futures_util::stream::iter(vec![Err(
+            ProviderError::Decode("fragment".to_owned()),
+        )]));
+        assert!(matches!(
+            first_text(failed).await,
+            Err(ProviderError::Decode(_))
+        ));
     }
 }
 
 #[async_trait]
 pub trait Provider: Send + Sync {
-    fn id(&self) -> &'static str;
     async fn list_models(&self, api_key: Option<&str>) -> Result<Vec<ModelId>, ProviderError>;
     async fn send_task(
         &self,
@@ -179,8 +203,4 @@ pub trait Provider: Send + Sync {
         timeout: Duration,
     ) -> Result<ProviderResponse, ProviderError>;
     fn read_response(&self, response: ProviderResponse) -> ProviderStream;
-    async fn get_usage_and_limits(
-        &self,
-        api_key: Option<&str>,
-    ) -> Result<crate::domain::UsageAndLimits, ProviderError>;
 }

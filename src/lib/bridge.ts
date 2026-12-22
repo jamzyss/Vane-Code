@@ -19,6 +19,10 @@ export async function saveReleaseReview(review: ReleaseReview): Promise<void> {
   previewReview = structuredClone(review);
 }
 
+export async function getOpenCodePath(): Promise<string> { return isNative ? (await invoke<string | null>("get_opencode_path") ?? "") : ""; }
+export async function saveOpenCodePath(path: string): Promise<void> { if (isNative) await invoke("save_opencode_path", { path }); }
+export async function launchOpenCode(): Promise<void> { if (isNative) await invoke("launch_opencode"); }
+
 export async function beginProviderLogin(providerId: "openai" | "anthropic" | "google"): Promise<void> {
   if (!isNative) throw new Error("Logowanie do kont dostawców wymaga aplikacji desktopowej.");
   await invoke("begin_provider_login", { providerId });

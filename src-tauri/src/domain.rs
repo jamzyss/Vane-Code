@@ -108,18 +108,3 @@ pub struct RankingEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_label: Option<String>,
 }
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct UsageAndLimits {
-    pub remaining_fraction: Option<f32>,
-    pub reset_at: Option<String>,
-    pub source: UsageSource,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UsageSource {
-    ProviderReported,
-    LocalEstimate,
-    Unknown,
-}

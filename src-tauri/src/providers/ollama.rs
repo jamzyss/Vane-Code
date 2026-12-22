@@ -1,5 +1,4 @@
 use super::{ModelId, Provider, ProviderError, ProviderResponse, ProviderStream, SendRequest};
-use crate::domain::{UsageAndLimits, UsageSource};
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use std::time::Duration;
@@ -10,35 +9,71 @@ pub struct OllamaProvider {
 }
 
 impl OllamaProvider {
-    pub fn new(client: reqwest::Client, base_url: String) -> Self { Self { client, base_url: base_url.trim_end_matches('/').to_owned() } }
+    pub fn new(client: reqwest::Client, base_url: String) -> Self {
+        Self {
+            client,
+            base_url: base_url.trim_end_matches('/').to_owned(),
+        }
+    }
 }
 
 #[async_trait]
 impl Provider for OllamaProvider {
-    fn id(&self) -> &'static str { "ollama" }
-
     async fn list_models(&self, _api_key: Option<&str>) -> Result<Vec<ModelId>, ProviderError> {
-        let response = self.client.get(format!("{}/api/tags", self.base_url)).timeout(Duration::from_secs(3))
-            .send().await.map_err(|error| ProviderError::Request(error.to_string()))?;
+        let response = self
+            .client
+            .get(format!("{}/api/tags", self.base_url))
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .map_err(|error| ProviderError::Request(error.to_string()))?;
         let status = response.status();
-        if !status.is_success() { return Err(ProviderError::Request(format!("HTTP {status}"))); }
-        let body: serde_json::Value = response.json().await.map_err(|error| ProviderError::Decode(error.to_string()))?;
-        let models = body.get("models").and_then(serde_json::Value::as_array).into_iter().flatten()
-            .filter_map(|item| item.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
-            .map(ModelId).collect();
+        if !status.is_success() {
+            return Err(ProviderError::Request(format!("HTTP {status}")));
+        }
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|error| ProviderError::Decode(error.to_string()))?;
+        let models = body
+            .get("models")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                item.get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .map(ModelId)
+            .collect();
         Ok(models)
     }
 
-    async fn send_task(&self, request: SendRequest, _api_key: Option<&str>, timeout: Duration) -> Result<ProviderResponse, ProviderError> {
+    async fn send_task(
+        &self,
+        request: SendRequest,
+        _api_key: Option<&str>,
+        timeout: Duration,
+    ) -> Result<ProviderResponse, ProviderError> {
         let body = serde_json::json!({ "model": request.model.0, "messages": request.messages, "stream": true });
-        let response = self.client.post(format!("{}/api/chat", self.base_url)).timeout(timeout).json(&body).send().await
+        let response = self
+            .client
+            .post(format!("{}/api/chat", self.base_url))
+            .timeout(timeout)
+            .json(&body)
+            .send()
+            .await
             .map_err(|error| ProviderError::Request(error.to_string()))?;
         let status = response.status();
         if !status.is_success() {
             let detail = response.text().await.unwrap_or_default();
-            return Err(ProviderError::Request(format!("HTTP {status}: {}", detail.chars().take(240).collect::<String>())));
+            return Err(ProviderError::Request(format!(
+                "HTTP {status}: {}",
+                detail.chars().take(240).collect::<String>()
+            )));
         }
-        Ok(ProviderResponse { http: response, provider_id: self.id() })
+        Ok(ProviderResponse { http: response })
     }
 
     fn read_response(&self, response: ProviderResponse) -> ProviderStream {
@@ -67,9 +102,5 @@ impl Provider for OllamaProvider {
                 yield super::StreamEvent { delta, done, input_tokens, output_tokens };
             }
         })
-    }
-
-    async fn get_usage_and_limits(&self, _api_key: Option<&str>) -> Result<UsageAndLimits, ProviderError> {
-        Ok(UsageAndLimits { remaining_fraction: Some(1.0), reset_at: None, source: UsageSource::LocalEstimate })
     }
 }

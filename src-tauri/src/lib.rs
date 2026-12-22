@@ -1,9 +1,9 @@
 mod domain;
 mod generations;
 mod mcp;
+mod opencode;
 mod profile;
 mod providers;
-mod opencode;
 mod router;
 mod storage;
 
@@ -29,6 +29,7 @@ struct AppState {
     client: reqwest::Client,
     ollama_url: Mutex<String>,
     generations: generations::Generations,
+    opencode_path: Mutex<Option<PathBuf>>,
 }
 
 impl AppState {
@@ -39,7 +40,16 @@ impl AppState {
             client: reqwest::Client::new(),
             ollama_url: Mutex::new(ollama_url),
             generations: generations::Generations::default(),
+            opencode_path: Mutex::new(None),
         }
+    }
+
+    fn opencode_path(&self) -> Result<Option<PathBuf>, String> {
+        Ok(self
+            .opencode_path
+            .lock()
+            .map_err(|error| error.to_string())?
+            .clone())
     }
 }
 
@@ -211,10 +221,7 @@ fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<storage::McpServer
 }
 
 #[tauri::command]
-fn save_mcp_server(
-    server: storage::McpServer,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+fn save_mcp_server(server: storage::McpServer, state: State<'_, AppState>) -> Result<(), String> {
     let db = state.db.lock().map_err(|error| error.to_string())?;
     storage::save_mcp_server(&db, &server)
 }
@@ -304,9 +311,7 @@ fn save_ranking(
                 || !(0.0..=1.0).contains(&entry.score)
         })
     {
-        return Err(
-            "Sprawdź typ zadania, dostawcę, nazwę modelu i wynik od 0 do 1.".to_owned(),
-        );
+        return Err("Sprawdź typ zadania, dostawcę, nazwę modelu i wynik od 0 do 1.".to_owned());
     }
     let now = Utc::now().to_rfc3339();
     ranking.updated_at = now;
@@ -351,9 +356,11 @@ async fn list_available_models(state: State<'_, AppState>) -> Result<Vec<ModelOp
         Vec::new()
     };
     let mut options = Vec::new();
-    if let Ok(models) = opencode::models().await {
+    if let Ok(models) = opencode::models(state.opencode_path()?.as_deref()).await {
         options.extend(models.into_iter().map(|model_id| ModelOption {
-            provider_id: "opencode".into(), model_id, score: 0.0,
+            provider_id: "opencode".into(),
+            model_id,
+            score: 0.0,
         }));
     }
     for (provider, models) in [
@@ -416,6 +423,7 @@ struct ComparisonBranchInput<'a> {
     claude_key: Option<&'a str>,
     gemini_key: Option<&'a str>,
     grok_key: Option<&'a str>,
+    opencode_path: Option<PathBuf>,
 }
 
 struct ComparisonSaveItem {
@@ -432,6 +440,50 @@ async fn run_comparison_branch(
     use futures_util::StreamExt;
 
     let mut stopped = input.stopped;
+    if input.model.provider_id == "opencode" {
+        let id = Uuid::new_v4().to_string();
+        let turns = input
+            .messages
+            .iter()
+            .map(|message| (message.role.clone(), message.content.clone()))
+            .collect::<Vec<_>>();
+        let prompt = opencode::bounded_prompt("", &turns, 14_000);
+        let emit = |delta: String, done: bool| {
+            input
+                .app
+                .emit(
+                    "chat:delta",
+                    ChatDelta {
+                        chat_id: input.chat_id.clone(),
+                        message_id: id.clone(),
+                        delta,
+                        done,
+                        model_id: Some(input.model.model_id.clone()),
+                        task_type: Some(input.task_type.clone()),
+                        reason: Some("OpenCode · tryb planowania".to_owned()),
+                        comparison_id: Some(input.comparison_id.clone()),
+                    },
+                )
+                .map_err(|error| error.to_string())
+        };
+        emit(String::new(), false)?;
+        let (output, total_tokens) = opencode::generate(
+            input.opencode_path.as_deref(),
+            &input.model.model_id,
+            &prompt,
+            &mut stopped,
+            |text| emit(text.to_owned(), false),
+        )
+        .await?;
+        emit(String::new(), true)?;
+        return Ok(Some(ComparisonSaveItem {
+            id,
+            provider_id: "opencode".into(),
+            model_id: input.model.model_id,
+            output,
+            total_tokens,
+        }));
+    }
     let provider: &dyn Provider = match input.model.provider_id.as_str() {
         "ollama" => input.local,
         "openai" => input.cloud,
@@ -462,20 +514,22 @@ async fn run_comparison_branch(
     };
     let id = Uuid::new_v4().to_string();
     let emit = |delta: String, done: bool| {
-        input.app.emit(
-            "chat:delta",
-            ChatDelta {
-                chat_id: input.chat_id.clone(),
-                message_id: id.clone(),
-                delta,
-                done,
-                model_id: Some(input.model.model_id.clone()),
-                task_type: Some(input.task_type.clone()),
-                reason: Some("Porównanie modeli".to_owned()),
-                comparison_id: Some(input.comparison_id.clone()),
-            },
-        )
-        .map_err(|error| error.to_string())
+        input
+            .app
+            .emit(
+                "chat:delta",
+                ChatDelta {
+                    chat_id: input.chat_id.clone(),
+                    message_id: id.clone(),
+                    delta,
+                    done,
+                    model_id: Some(input.model.model_id.clone()),
+                    task_type: Some(input.task_type.clone()),
+                    reason: Some("Porównanie modeli".to_owned()),
+                    comparison_id: Some(input.comparison_id.clone()),
+                },
+            )
+            .map_err(|error| error.to_string())
     };
     let mut stream = provider.read_response(response);
     let mut output = String::new();
@@ -524,9 +578,6 @@ async fn compare_message(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    if models.iter().any(|model| model.provider_id == "opencode") {
-        return Err("OpenCode wybierz w zwykłym czacie. Porównanie nie jest obsługiwane.".into());
-    }
     if models.len() != 2
         || (models[0].provider_id == models[1].provider_id
             && models[0].model_id == models[1].model_id)
@@ -595,6 +646,7 @@ async fn compare_message(
     let gemini_key = read_api_key("google").ok().flatten();
     let grok_key = read_api_key("xai").ok().flatten();
     let comparison_id = Uuid::new_v4().to_string();
+    let opencode_path = state.opencode_path()?;
 
     let first_input = ComparisonBranchInput {
         model: models[0].clone(),
@@ -613,6 +665,7 @@ async fn compare_message(
         claude_key: claude_key.as_deref(),
         gemini_key: gemini_key.as_deref(),
         grok_key: grok_key.as_deref(),
+        opencode_path: opencode_path.clone(),
     };
     let second_input = ComparisonBranchInput {
         model: models[1].clone(),
@@ -631,6 +684,7 @@ async fn compare_message(
         claude_key: claude_key.as_deref(),
         gemini_key: gemini_key.as_deref(),
         grok_key: grok_key.as_deref(),
+        opencode_path,
     };
 
     let (first, second) = tokio::join!(
@@ -710,15 +764,10 @@ fn save_ollama_url(base_url: String, state: State<'_, AppState>) -> Result<(), S
     let parsed = reqwest::Url::parse(base_url.trim())
         .map_err(|error| format!("Nieprawidłowy adres Ollama: {error}"))?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-        return Err(
-            "Adres Ollama musi używać HTTP lub HTTPS i zawierać nazwę hosta.".to_owned(),
-        );
+        return Err("Adres Ollama musi używać HTTP lub HTTPS i zawierać nazwę hosta.".to_owned());
     }
     let url = base_url.trim().trim_end_matches('/').to_owned();
-    let mut current = state
-        .ollama_url
-        .lock()
-        .map_err(|error| error.to_string())?;
+    let mut current = state.ollama_url.lock().map_err(|error| error.to_string())?;
     let db = state.db.lock().map_err(|error| error.to_string())?;
     storage::set_preference(&db, "ollama_url", &url)?;
     *current = url;
@@ -726,9 +775,7 @@ fn save_ollama_url(base_url: String, state: State<'_, AppState>) -> Result<(), S
 }
 
 #[tauri::command]
-async fn get_provider_statuses(
-    state: State<'_, AppState>,
-) -> Result<Vec<ProviderStatus>, String> {
+async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<ProviderStatus>, String> {
     let ollama_url = state
         .ollama_url
         .lock()
@@ -770,14 +817,23 @@ async fn get_provider_statuses(
         },
         remaining: None,
     };
-    let opencode_status = match opencode::models().await {
+    let opencode_path = state.opencode_path()?;
+    let opencode_status = match opencode::models(opencode_path.as_deref()).await {
         Ok(models) => ProviderStatus {
-            id: "opencode".into(), name: "OpenCode".into(), kind: "local".into(),
-            connected: !models.is_empty(), detail: format!("{} modeli OpenCode", models.len()), remaining: None,
+            id: "opencode".into(),
+            name: "OpenCode".into(),
+            kind: "local".into(),
+            connected: !models.is_empty(),
+            detail: format!("{} modeli OpenCode", models.len()),
+            remaining: None,
         },
         Err(error) => ProviderStatus {
-            id: "opencode".into(), name: "OpenCode".into(), kind: "local".into(),
-            connected: false, detail: error, remaining: None,
+            id: "opencode".into(),
+            name: "OpenCode".into(),
+            kind: "local".into(),
+            connected: false,
+            detail: error,
+            remaining: None,
         },
     };
     Ok(vec![
@@ -808,16 +864,12 @@ fn cloud_status(id: &str, name: &str) -> ProviderStatus {
 }
 
 #[tauri::command]
-fn run_router_review(
-    state: State<'_, AppState>,
-) -> Result<Vec<router::RegressionResult>, String> {
+fn run_router_review(state: State<'_, AppState>) -> Result<Vec<router::RegressionResult>, String> {
     router::run_regressions(&router::load_ranking(&state.ranking_path)?)
 }
 
 #[tauri::command]
-fn get_release_review(
-    state: State<'_, AppState>,
-) -> Result<Option<domain::ReleaseReview>, String> {
+fn get_release_review(state: State<'_, AppState>) -> Result<Option<domain::ReleaseReview>, String> {
     let db = state.db.lock().map_err(|error| error.to_string())?;
     storage::get_preference(&db, "release_review")?
         .map(|json| serde_json::from_str(&json).map_err(|error| error.to_string()))
@@ -975,33 +1027,71 @@ async fn send_message(
         })
     });
     let model = model.or(role_choice);
-    if let Some(choice) = model.as_ref().filter(|choice| choice.provider_id == "opencode") {
-        let available = opencode::models().await?;
-        if !available.contains(&choice.model_id) { return Err("Model OpenCode jest niedostępny.".into()); }
+    if let Some(choice) = model
+        .as_ref()
+        .filter(|choice| choice.provider_id == "opencode")
+    {
+        let opencode_path = state.opencode_path()?;
+        let available = opencode::models(opencode_path.as_deref()).await?;
+        if !available.contains(&choice.model_id) {
+            return Err("Model OpenCode jest niedostępny.".into());
+        }
         let (history, notes) = {
             let db = state.db.lock().map_err(|e| e.to_string())?;
-            (storage::get_messages(&db, &chat_id)?, storage::chat_notes(&db, &chat_id)?)
+            (
+                storage::get_messages(&db, &chat_id)?,
+                storage::chat_notes(&db, &chat_id)?,
+            )
         };
-        let mut context = role.as_ref().map(|role| role.instruction.clone()).unwrap_or_default();
+        let mut context = role
+            .as_ref()
+            .map(|role| role.instruction.clone())
+            .unwrap_or_default();
         if include_project_context.unwrap_or(true) {
-            for note in notes { context.push_str("\n\n"); context.push_str(&note.content); }
+            for note in notes {
+                context.push_str("\n\n");
+                context.push_str(&note.content);
+            }
         }
-        let turns = history.into_iter()
+        let turns = history
+            .into_iter()
             .filter(|message| !domain::is_generated_image(&message.content))
             .map(|message| (message.role, message.content))
             .collect::<Vec<_>>();
         let prompt = opencode::bounded_prompt(&context, &turns, 14_000);
         let id = Uuid::new_v4().to_string();
-        let delta = |text: String, done: bool| app.emit("chat:delta", ChatDelta {
-            chat_id: chat_id.clone(), message_id: id.clone(), delta: text, done,
-            model_id: Some(choice.model_id.clone()), task_type: Some(task_type.clone()),
-            reason: Some("OpenCode · tryb planowania".into()), comparison_id: None,
-        }).map_err(|e| e.to_string());
+        let delta = |text: String, done: bool| {
+            app.emit(
+                "chat:delta",
+                ChatDelta {
+                    chat_id: chat_id.clone(),
+                    message_id: id.clone(),
+                    delta: text,
+                    done,
+                    model_id: Some(choice.model_id.clone()),
+                    task_type: Some(task_type.clone()),
+                    reason: Some("OpenCode · tryb planowania".into()),
+                    comparison_id: None,
+                },
+            )
+            .map_err(|e| e.to_string())
+        };
         delta(String::new(), false)?;
-        let (output, tokens) = opencode::generate(&choice.model_id, &prompt, &mut stopped, |text| delta(text.to_owned(), false)).await?;
+        let (output, tokens) = opencode::generate(
+            opencode_path.as_deref(),
+            &choice.model_id,
+            &prompt,
+            &mut stopped,
+            |text| delta(text.to_owned(), false),
+        )
+        .await?;
         let message = Message {
-            id: id.clone(), role: "assistant".into(), content: output, model_id: Some(choice.model_id.clone()),
-            task_type: Some(task_type.clone()), created_at: Utc::now().to_rfc3339(),
+            id: id.clone(),
+            role: "assistant".into(),
+            content: output,
+            model_id: Some(choice.model_id.clone()),
+            task_type: Some(task_type.clone()),
+            created_at: Utc::now().to_rfc3339(),
             route_reason: Some("OpenCode · tryb planowania".into()),
         };
         {
@@ -1050,10 +1140,9 @@ async fn send_message(
     let mut candidates: Vec<(f32, String, String, Option<String>)> = Vec::new();
 
     for entry in ranked {
-        if model
-            .as_ref()
-            .is_some_and(|choice| choice.provider_id != entry.provider_id || choice.model_id != entry.model_id)
-        {
+        if model.as_ref().is_some_and(|choice| {
+            choice.provider_id != entry.provider_id || choice.model_id != entry.model_id
+        }) {
             continue;
         }
         match entry.provider_id.as_str() {
@@ -1328,9 +1417,13 @@ async fn send_message(
         .iter()
         .find(|budget| budget.provider_id == provider_id && budget.model_id == model_id)
         .and_then(|budget| {
-            budget
-                .daily_requests
-                .map(|limit| format!("limit lokalny {}/{} żądań dzisiaj", budget.used_today + 1, limit))
+            budget.daily_requests.map(|limit| {
+                format!(
+                    "limit lokalny {}/{} żądań dzisiaj",
+                    budget.used_today + 1,
+                    limit
+                )
+            })
         })
         .unwrap_or_else(|| "limit API niedostępny".to_owned());
     let mut reason = if model.is_some() {
@@ -1564,8 +1657,46 @@ fn install_update_when_idle() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn begin_provider_login(provider_id: String) -> Result<(), String> {
-    opencode::begin_provider_login(&provider_id)
+fn begin_provider_login(provider_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    opencode::begin_provider_login(&provider_id, state.opencode_path()?.as_deref())
+}
+
+#[tauri::command]
+fn get_opencode_path(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    if let Some(path) = state.opencode_path()? {
+        return Ok(Some(path.to_string_lossy().into_owned()));
+    }
+    Ok(opencode::find_executable().map(|path| path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn save_opencode_path(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let path = path.trim();
+    let value = if path.is_empty() {
+        None
+    } else {
+        let candidate = PathBuf::from(path);
+        if !candidate.is_file() {
+            return Err("Wskazany plik OpenCode nie istnieje.".into());
+        }
+        Some(candidate)
+    };
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    let stored = value
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    storage::set_preference(&db, "opencode_path", &stored)?;
+    *state
+        .opencode_path
+        .lock()
+        .map_err(|error| error.to_string())? = value;
+    Ok(())
+}
+
+#[tauri::command]
+fn launch_opencode(state: State<'_, AppState>) -> Result<(), String> {
+    opencode::launch(state.opencode_path()?.as_deref())
 }
 
 #[tauri::command]
@@ -1573,7 +1704,13 @@ fn window_action(window: tauri::WebviewWindow, action: String) -> Result<(), Str
     let result = match action.as_str() {
         "drag" => window.start_dragging(),
         "minimize" => window.minimize(),
-        "maximize" => if window.is_maximized().map_err(|e| e.to_string())? { window.unmaximize() } else { window.maximize() },
+        "maximize" => {
+            if window.is_maximized().map_err(|e| e.to_string())? {
+                window.unmaximize()
+            } else {
+                window.maximize()
+            }
+        }
         "close" => window.close(),
         _ => return Err("Nieznana czynność okna.".into()),
     };
@@ -1582,7 +1719,11 @@ fn window_action(window: tauri::WebviewWindow, action: String) -> Result<(), Str
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ThreadMetadata { id: String, preview: String, space_id: Option<String> }
+struct ThreadMetadata {
+    id: String,
+    preview: String,
+    space_id: Option<String>,
+}
 
 #[tauri::command]
 fn list_thread_metadata(state: State<'_, AppState>) -> Result<Vec<ThreadMetadata>, String> {
@@ -1590,10 +1731,17 @@ fn list_thread_metadata(state: State<'_, AppState>) -> Result<Vec<ThreadMetadata
     let mut statement = db.prepare(
         "SELECT c.id, COALESCE((SELECT substr(m.content, 1, 240) FROM messages m WHERE m.chat_id=c.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1), ''), s.space_id FROM chats c LEFT JOIN chat_spaces s ON s.chat_id=c.id"
     ).map_err(|e| e.to_string())?;
-    let rows = statement.query_map([], |row| Ok(ThreadMetadata {
-        id: row.get(0)?, preview: row.get::<_, String>(1)?.chars().take(240).collect(), space_id: row.get(2)?,
-    })).map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    let rows = statement
+        .query_map([], |row| {
+            Ok(ThreadMetadata {
+                id: row.get(0)?,
+                preview: row.get::<_, String>(1)?.chars().take(240).collect(),
+                space_id: row.get(2)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1614,21 +1762,35 @@ pub fn run() {
                 if let Some(resource_path) = resource_path.filter(|path| path.exists()) {
                     std::fs::copy(resource_path, &ranking_path)?;
                 } else {
-                    std::fs::write(
-                        &ranking_path,
-                        include_str!("../resources/ranking.v1.json"),
-                    )?;
+                    std::fs::write(&ranking_path, include_str!("../resources/ranking.v1.json"))?;
                 }
             }
             let ollama_url = storage::get_preference(&database, "ollama_url")
                 .map_err(std::io::Error::other)?
                 .unwrap_or_else(|| "http://localhost:11434".to_owned());
-            app.manage(AppState::new(database, ranking_path, ollama_url));
+            let opencode_path = storage::get_preference(&database, "opencode_path")
+                .map_err(std::io::Error::other)?
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
+                .filter(|path| path.is_file());
+            let state = AppState::new(database, ranking_path, ollama_url);
+            if let Ok(mut configured_path) = state.opencode_path.lock() {
+                *configured_path = opencode_path;
+            } else {
+                return Err(std::io::Error::other(
+                    "Nie udało się zainicjalizować ścieżki OpenCode.",
+                )
+                .into());
+            }
+            app.manage(state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             window_action,
             begin_provider_login,
+            get_opencode_path,
+            save_opencode_path,
+            launch_opencode,
             list_thread_metadata,
             list_chats,
             search_chats,
