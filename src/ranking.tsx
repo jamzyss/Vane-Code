@@ -1,3 +1,4 @@
+import vaneIcon from "./assets/vane-icon.png";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { RankingDocument, TaskType } from "./lib/types";
@@ -55,9 +56,9 @@ function RankingPage() {
   const visible = entries.map((entry, index) => ({ entry, position: index + 1 }))
     .filter(({ entry }) => (entry.model_id + " " + entry.provider_id).toLocaleLowerCase("pl").includes(term));
   return <main className="ranking-page">
-    <header><div className="brand-mark"><span>SR</span><i /></div><span className="brand-name">smart<span>router</span></span></header>
+    <header><div className="brand-mark vane-brand"><img src={vaneIcon} alt="" /></div><span className="brand-name">Vane <span>Code</span></span></header>
     <section>
-      <span className="eyebrow">SMARTROUTER / DANE</span>
+      <span className="eyebrow">VANE CODE / DANE</span>
       <h1>Ranking modeli</h1>
       <p>Porównaj wyniki modeli według typu zadania. Wybierz kategorię, aby udostępnić jej adres.</p>
       <div className="ranking-tabs" aria-label="Kategorie zadań">

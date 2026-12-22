@@ -1,4 +1,4 @@
-# SmartRouter — architektura MVP (kroki 1–2)
+# Vane Code — architektura MVP (kroki 1–2)
 
 ## Pytania przed implementacją
 

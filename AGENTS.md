@@ -1,4 +1,4 @@
-# Wydania SmartRouter
+# Wydania Vane Code
 
 Do czasu wyraźnego polecenia zatrzymania każda zmiana projektu otrzymuje nowe wydanie.
 Zwiększaj numer wersji o jeden w części minor (0.2.0, 0.3.0 itd.), zerując patch.

@@ -1,3 +1,4 @@
+import vaneIcon from "../assets/vane-icon.png";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronRight, ClipboardCheck,
@@ -92,7 +93,7 @@ export function App() {
   const activeChatIdRef = useRef(activeChat.id);
   activeChatIdRef.current = activeChat.id;
   const displayName = preferences.displayName.trim();
-  const initials = displayName ? displayName.split(/\s+/).slice(0, 2).map((part) => part[0].toLocaleUpperCase()).join("") : "SR";
+  const initials = displayName ? displayName.split(/\s+/).slice(0, 2).map((part) => part[0].toLocaleUpperCase()).join("") : "VC";
 
   useEffect(() => { writeUiPreferences(preferences); }, [preferences]);
   useEffect(() => {
@@ -296,8 +297,8 @@ export function App() {
     <main className={darkMode ? "shell" : "shell light"}>
       <aside className={`sidebar ${sidebarOpen ? "" : "collapsed"}`}>
         <div className="brand-row">
-          <div className="brand-mark"><span>SR</span><i /></div>
-          {sidebarOpen && <span className="brand-name">smart<span>router</span></span>}
+          <div className="brand-mark vane-brand"><img src={vaneIcon} alt="" /></div>
+          {sidebarOpen && <span className="brand-name">Vane <span>Code</span></span>}
           <button className="icon-button sidebar-collapse" title="Zwiń pasek" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={16} /></button>
         </div>
 
@@ -373,7 +374,7 @@ export function App() {
 
       <AnimatePresence>{helpOpen && <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
         <section className="settings-dialog model-dialog" role="dialog" aria-modal="true" aria-label="Pomoc">
-          <header className="dialog-header"><div><span className="eyebrow">SMARTROUTER</span><h2>Pomoc</h2></div>
+          <header className="dialog-header"><div><span className="eyebrow">VANE CODE</span><h2>Pomoc</h2></div>
             <button className="icon-button" aria-label="Zamknij" onClick={() => setHelpOpen(false)}><X size={16} /></button></header>
           <div className="memory-editor help-content">
             <p>Podłącz dostawcę, a następnie napisz zadanie w czacie. Router wybierze dostępny model na podstawie rankingu i limitów.</p>
@@ -474,9 +475,9 @@ function Onboarding({ initialStep, providers, onClose, onConfigure, onStart }: {
 
 function Welcome({ name, time: _time, onSuggestion, onSettings }: { name: string; time: string; onSuggestion: (prompt: string) => void; onSettings: () => void }) {
   return <div className="welcome-screen">
-    <div className="welcome-kicker"><span className="kicker-star"><Sparkles size={13} /></span>Inteligentny routing. Pełna kontrola.</div>
+    <div className="welcome-kicker"><span className="kicker-star"><img src={vaneIcon} alt="" width={18} height={18} /></span>Vane Code · Inteligentny routing</div>
     <h1>{name ? `Hej, ${name}` : "Hej"}<span className="greeting-period">.</span><br /><em>Co dziś tworzymy?</em></h1>
-    <p className="welcome-copy">Jedno miejsce dla Twoich modeli. SmartRouter dobierze właściwy model do zadania — i pokaże Ci dlaczego.</p>
+    <p className="welcome-copy">Jedno miejsce dla Twoich modeli. Vane Code dobierze właściwy model do zadania — i pokaże Ci dlaczego.</p>
     <div className="quick-grid">
       <Suggestion icon={<FileText size={17} />} title="Napisz coś" text="Post, mail lub dokument" onClick={() => onSuggestion("Napisz krótki, konkretny tekst o tym, jak AI może pomóc małym zespołom.")} />
       <Suggestion icon={<Command size={17} />} title="Zbuduj coś" text="Kod, architektura, debug" onClick={() => onSuggestion("Zaproponuj strukturę React komponentu do zarządzania listą zadań.")} />
@@ -609,9 +610,9 @@ function SettingsDialog({ onOpenCodeModels, onNavigate, providers, onClose, onRe
     <header className="dialog-header"><div><span className="eyebrow">PREFERENCJE</span><h2>Modele i dostawcy</h2></div><button className="icon-button" onClick={onClose}><X size={16} /></button></header>
     <div className="settings-shortcuts"><button onClick={() => onNavigate("profile")}>Profil</button><button onClick={() => onNavigate("updates")}>Aktualizacje</button></div><div className="settings-layout"><nav className="provider-list">{providers.map((provider) => <button key={provider.id} className={`provider-select ${selected === provider.id ? "active" : ""}`} onClick={() => setSelected(provider.id)}><span className={`provider-symbol ${provider.id}`}>{provider.kind === "local" ? <Cpu size={15} /> : <Sparkles size={14} />}</span><span><b>{provider.name}</b><small>{provider.connected ? "Połączono" : provider.detail}</small></span>{provider.connected && <span className="connected-mark"><Check size={11} /></span>}</button>)}</nav>
       <div className="provider-form"><div className="provider-form-title"><span className={`provider-symbol large ${selected}`}>{selectedProvider?.kind === "local" ? <Cpu size={18} /> : <Sparkles size={17} />}</span><div><h3>{providerName}</h3><span>{selected === "opencode" ? "Aplikacja lokalna" : selectedProvider?.kind === "local" ? "Model lokalny" : "Dostawca API"}</span></div></div>
-        {selected === "opencode" ? <><p className="field-help">SmartRouter korzysta z zainstalowanego OpenCode i modeli dostępnych w tej aplikacji. Konto i API konfigurujesz w OpenCode. Generowanie działa w trybie planowania.</p>
+        {selected === "opencode" ? <><p className="field-help">Vane Code korzysta z zainstalowanego OpenCode i modeli dostępnych w tej aplikacji. Konto i API konfigurujesz w OpenCode. Generowanie działa w trybie planowania.</p>
           <div className="local-actions"><button className="save-provider" disabled={!selectedProvider?.connected} onClick={onOpenCodeModels}>Wybierz model OpenCode <ArrowRight size={14} /></button></div>
-          <button className="remove-key" onClick={onRefresh}>Odśwież wykrywanie</button></> : selected === "ollama" ? <><label className="field-label">Adres lokalny</label><input className="text-input" value={ollamaUrl} onChange={(event) => setOllamaUrl(event.target.value)} placeholder="http://localhost:11434" /><p className="field-help">Upewnij się, że Ollama działa na tym urządzeniu. SmartRouter nie wysyła żądań do zewnętrznego serwera.</p></> : selectedProvider?.detail === "Wkrótce" ? <div className="coming-soon"><span><Activity size={15} /></span><b>Wsparcie w przygotowaniu</b><small>Na początek dostępne są Ollama i OpenAI. Adaptery pozostałych dostawców dołączymy wkrótce.</small></div> : <><label className="field-label">Klucz API</label><input className="text-input" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={selectedProvider?.connected ? "Wpisz nowy klucz, aby go zmienić" : "sk-••••••••••••••••••••"} autoComplete="off" /><p className="field-help">Klucz jest zapisany w Windows Credential Manager. Nie trafia do bazy czatów ani na serwer SmartRouter.</p>{selectedProvider?.connected && <button className="remove-key" onClick={async () => { await removeApiKey(selected); onRefresh(); onNotice("Klucz został usunięty z magazynu systemowego."); }}>Usuń zapisany klucz</button>}</>}
+          <button className="remove-key" onClick={onRefresh}>Odśwież wykrywanie</button></> : selected === "ollama" ? <><label className="field-label">Adres lokalny</label><input className="text-input" value={ollamaUrl} onChange={(event) => setOllamaUrl(event.target.value)} placeholder="http://localhost:11434" /><p className="field-help">Upewnij się, że Ollama działa na tym urządzeniu. Vane Code nie wysyła żądań do zewnętrznego serwera.</p></> : selectedProvider?.detail === "Wkrótce" ? <div className="coming-soon"><span><Activity size={15} /></span><b>Wsparcie w przygotowaniu</b><small>Na początek dostępne są Ollama i OpenAI. Adaptery pozostałych dostawców dołączymy wkrótce.</small></div> : <><label className="field-label">Klucz API</label><input className="text-input" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={selectedProvider?.connected ? "Wpisz nowy klucz, aby go zmienić" : "sk-••••••••••••••••••••"} autoComplete="off" /><p className="field-help">Klucz jest zapisany w Windows Credential Manager. Nie trafia do bazy czatów ani na serwer Vane Code.</p>{selectedProvider?.connected && <button className="remove-key" onClick={async () => { await removeApiKey(selected); onRefresh(); onNotice("Klucz został usunięty z magazynu systemowego."); }}>Usuń zapisany klucz</button>}</>}
         {selected !== "opencode" && <div className="provider-form-bottom"><div className="secure-note"><ShieldCheck size={14} /><span>Szyfrowanie i przechowywanie systemowe</span></div><button className="save-provider" onClick={() => void save()} disabled={saving || (selected !== "ollama" && !apiKey.trim() && !selectedProvider?.connected) || selectedProvider?.detail === "Wkrótce"}>{saving ? "Zapisywanie…" : "Zapisz dostawcę"}<ArrowRight size={14} /></button></div>}
       </div></div>
     <div className="dialog-footer"><span><span className="router-health-dot" />Routing lokalny aktywny</span><button onClick={() => onNotice("Ranking modeli: plik ranking.v1.json")}>Ranking modeli <ExternalLink size={12} /></button></div>

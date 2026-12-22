@@ -5,7 +5,7 @@ on:
       version:
         description: Version matching package.json and Cargo.toml
         required: true
-        default: '0.2.0'
+        default: '0.3.0'
 
 permissions:
   contents: read
@@ -40,6 +40,6 @@ jobs:
           ./scripts/package-windows.ps1 -Version $env:PACKAGE_VERSION -Makensis 'C:\Program Files (x86)\NSIS\makensis.exe'
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartRouter-Windows
+          name: VaneCode-Windows
           path: artifacts/*.exe
           if-no-files-found: error

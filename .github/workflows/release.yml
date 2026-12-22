@@ -1,4 +1,4 @@
-name: SmartRouter release builds
+name: Vane Code release builds
 on:
   push:
     tags: ['v*']
@@ -76,7 +76,7 @@ jobs:
         run: python scripts/collect-release.py "${{ matrix.target }}" "${{ matrix.family }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartRouter-${{ matrix.target }}
+          name: VaneCode-${{ matrix.target }}
           path: release-artifacts/*
           if-no-files-found: error
   checksums:
@@ -93,5 +93,5 @@ jobs:
           find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartRouter-release
+          name: VaneCode-release
           path: release-artifacts/*

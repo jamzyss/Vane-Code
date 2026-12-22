@@ -1,10 +1,10 @@
-# Stan wydania SmartRouter
+# Stan wydania Vane Code
 
 ## Windows
 
 Budowa standardowa została przerwana z powodu braku programu linkującego Visual Studio. Próba z dostępnym kompilatorem GNU dotarła do błędu kompilacji zależności keyring. Nie powstał zweryfikowany plik aplikacji Windows.
 
-Skrypt pakowania i instalator NSIS przeszły próbę z zastępczym plikiem. Wynik tej próby nie jest aplikacją SmartRouter. Uruchomienie instalatora i aplikacji z rzeczywistym plikiem pozostaje niezweryfikowane.
+Skrypt pakowania i instalator NSIS przeszły próbę z zastępczym plikiem. Wynik tej próby nie jest aplikacją Vane Code. Uruchomienie instalatora i aplikacji z rzeczywistym plikiem pozostaje niezweryfikowane.
 
 ## Zakres MVP
 

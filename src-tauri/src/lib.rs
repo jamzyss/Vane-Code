@@ -1647,5 +1647,5 @@ pub fn run() {
             mcp_call
         ])
         .run(tauri::generate_context!())
-        .expect("SmartRouter failed to start");
+        .expect("Vane Code failed to start");
 }

@@ -141,7 +141,7 @@ export async function sendMessage(
 
   const taskType = /\b(code|kod|rust|typescript|react|bug|api|funkcj|błąd)\b/i.test(content) ? "coding" : "other";
   const messageId = crypto.randomUUID();
-  const answer = "To jest podgląd interfejsu. Po uruchomieniu SmartRoutera jako aplikacji Tauri odpowiedź będzie generowana lokalnie przez wybrany model albo bezpośrednio przez API dostawcy. Klucze API zostaną zapisane w magazynie poświadczeń systemu Windows.";
+  const answer = "To jest podgląd interfejsu. Po uruchomieniu Vane Code jako aplikacji Tauri odpowiedź będzie generowana lokalnie przez wybrany model albo bezpośrednio przez API dostawcy. Klucze API zostaną zapisane w magazynie poświadczeń systemu Windows.";
   onDelta({ chatId, messageId, delta: "", taskType, modelId: "Tryb podglądu", reason: "Uruchom aplikację desktopową, aby połączyć modele" });
   previewStopped.delete(chatId);
   for (const word of answer.split(" ")) {

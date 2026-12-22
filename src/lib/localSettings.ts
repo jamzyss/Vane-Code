@@ -8,7 +8,7 @@ export interface ProfileStats {
   longestStreak: number; longestStart: string | null; longestEnd: string | null;
 }
 export interface UpdatePreferences { earlyAccess: boolean; autoDownload: boolean; autoInstall: boolean; teamUpdates: boolean }
-const defaultProfile: LocalProfile = { name: "Profil lokalny", initials: "SR", color: "#174680" };
+const defaultProfile: LocalProfile = { name: "Profil lokalny", initials: "VC", color: "#174680" };
 const defaultUpdates: UpdatePreferences = { earlyAccess: false, autoDownload: true, autoInstall: false, teamUpdates: false };
 const native = isTauri();
 function read<T>(key: string, fallback: T): T {

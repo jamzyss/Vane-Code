@@ -69,7 +69,7 @@ export function ReviewView({ onPropose }: { onPropose: (prompt: string) => void 
       <input className="text-input" value={review.buildPath ?? ""} placeholder="Ścieżka do pakietu testowego"
         onChange={(event) => editCandidate({ buildPath: event.target.value })} />
       <button className="secondary-cta" disabled={!review.changes?.trim()} onClick={() => onPropose(
-        `Przygotuj propozycję poprawki dla SmartRoutera. Opisz zmiany i sposób ich przetestowania.\n\n${review.changes}`
+        `Przygotuj propozycję poprawki dla Vane Code. Opisz zmiany i sposób ich przetestowania.\n\n${review.changes}`
       )}>Przygotuj pytanie o poprawkę</button>
       <button className="secondary-cta" onClick={() => void run()}>Uruchom testy routera</button>
     </div>

@@ -26,13 +26,13 @@ export function UpdatesView({ busy }: { busy: boolean }) {
     <div className="update-row"><div><h3>{title} {badge && <span className="update-badge">{badge}</span>}</h3><p>{description}</p></div>
       <button className="local-toggle" role="switch" aria-label={title} aria-checked={prefs?.[key] ?? false} disabled={!prefs || working} onClick={() => void change(key, !prefs?.[key])}><i /></button></div>;
   return <main className="local-page updates-page">
-    <header><h1>Aktualizacje</h1><p>Aktualizacje SmartRouter</p></header>
+    <header><h1>Aktualizacje</h1><p>Aktualizacje Vane Code</p></header>
     <section className="local-card update-card">
-      <button className="changelog-link" onClick={() => setNotes(true)}><span><ArrowDownToLine size={17} />Co nowego w SmartRouter</span><ChevronRight size={16} /></button>
+      <button className="changelog-link" onClick={() => setNotes(true)}><span><ArrowDownToLine size={17} />Co nowego w Vane Code</span><ChevronRight size={16} /></button>
       <div className="update-row"><div><h3>Wersja {packageInfo.version}</h3><p>Aktualizacje pochodzą z kanału {prefs?.earlyAccess ? "Wczesny dostęp" : "Stabilny"}.</p></div>
       <button onClick={() => void check()} disabled={working}><RefreshCw size={15} />Sprawdź aktualizacje</button></div>
-      {toggle("earlyAccess", "Wczesny dostęp", "SmartRouter otrzymuje każde wydanie w trakcie wdrażania, przed większością komputerów.", "Może być niestabilny")}
-      <div className="update-row"><div><h3>Uruchom ponownie SmartRouter</h3><p>Instalacja w tle, gdy żaden agent nie pracuje.</p></div><button disabled={busy} onClick={() => void install()}>Zainstaluj, gdy bezczynny</button></div>
+      {toggle("earlyAccess", "Wczesny dostęp", "Vane Code otrzymuje każde wydanie w trakcie wdrażania, przed większością komputerów.", "Może być niestabilny")}
+      <div className="update-row"><div><h3>Uruchom ponownie Vane Code</h3><p>Instalacja w tle, gdy żaden agent nie pracuje.</p></div><button disabled={busy} onClick={() => void install()}>Zainstaluj, gdy bezczynny</button></div>
       {toggle("autoDownload", "Automatycznie pobieraj aktualizacje", "Pobieraj nowe wersje, gdy staną się dostępne.")}
       {toggle("autoInstall", "Instaluj aktualizacje automatycznie", "Aplikacja uruchamia się ponownie z pobraną aktualizacją, gdy agenci są bezczynni.")}
       {toggle("teamUpdates", "Zezwalaj członkom zespołu na aktualizacje", "Zalogowani członkowie zespołu mogą poprosić o aktualizację, gdy ten komputer jest bezczynny.")}
@@ -40,7 +40,7 @@ export function UpdatesView({ busy }: { busy: boolean }) {
     <p className="update-note">Preferencje są zapisane lokalnie. Pobieranie i instalacja wymagają skonfigurowanego kanału wydań.</p>
     {notice && <p role="status">{notice}</p>}
     {notes && <div className="dialog-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setNotes(false); }}>
-      <section className="local-modal" role="dialog" aria-modal="true" aria-label="Co nowego w SmartRouter"><header><h2>Co nowego w SmartRouter</h2><button className="local-icon" onClick={() => setNotes(false)} aria-label="Zamknij"><X size={16} /></button></header>
-      <h3>{packageInfo.version}</h3><ul><li>Połączenie z lokalnym OpenCode i wybór modelu.</li></ul><h3>0.1.0</h3><ul><li>Lokalny profil i mapa aktywności.</li><li>Ustawienia aktualizacji i informacje o wydaniu.</li></ul></section></div>}
+      <section className="local-modal" role="dialog" aria-modal="true" aria-label="Co nowego w Vane Code"><header><h2>Co nowego w Vane Code</h2><button className="local-icon" onClick={() => setNotes(false)} aria-label="Zamknij"><X size={16} /></button></header>
+      <h3>{packageInfo.version}</h3><ul><li>Nowa identyfikacja Vane Code i ikona aplikacji.</li></ul><h3>0.2.0</h3><ul><li>Połączenie z lokalnym OpenCode i wybór modelu.</li></ul><h3>0.1.0</h3><ul><li>Lokalny profil i mapa aktywności.</li><li>Ustawienia aktualizacji i informacje o wydaniu.</li></ul></section></div>}
   </main>;
 }

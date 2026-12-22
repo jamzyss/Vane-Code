@@ -9,7 +9,7 @@ use std::time::Duration;
 pub async fn request(url: String, tool: Option<(String, Map<String, Value>)>) -> Result<Value, String> {
     let task = async move {
         let transport = StreamableHttpClientTransport::from_uri(url);
-        let config = ClientConfig::new(ClientCapabilities::default(), Implementation::new("SmartRouter", env!("CARGO_PKG_VERSION")));
+        let config = ClientConfig::new(ClientCapabilities::default(), Implementation::new("Vane Code", env!("CARGO_PKG_VERSION")));
         let client = config.serve_with_lifecycle(transport, ClientLifecycleMode::Auto {
             preferred_versions: vec![ProtocolVersion::V_2026_07_28],
             legacy_version: Some(ProtocolVersion::V_2025_11_25),

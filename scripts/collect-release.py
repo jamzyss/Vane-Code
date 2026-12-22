@@ -7,7 +7,7 @@ target, family = sys.argv[1:3]
 out = Path("release-artifacts")
 out.mkdir(exist_ok=True)
 if family == "windows":
-    packages = list(Path("artifacts").glob(f"SmartRouter_*_{target}-*"))
+    packages = list(Path("artifacts").glob(f"VaneCode_*_{target}-*"))
     required = {".exe", ".zip"}
 else:
     root = Path("src-tauri/target") / target / "release" / "bundle"

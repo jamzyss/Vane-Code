@@ -1,4 +1,4 @@
-# SmartRouter
+# Vane Code
 
 Lokalna aplikacja desktopowa do rozmów z modelami AI. Interfejs działa w React, a aplikacja Windows korzysta z Tauri i Rust.
 
@@ -131,10 +131,10 @@ Widok aktualizacji zapisuje preferencje lokalnie. Sprawdzanie i instalacja aktua
 
 ## Budowanie pakietów
 
-Workflow .github/workflows/release.yml uruchamia się po dodaniu taga v0.1.0 lub ręcznie. Przygotowuje artefakty Windows x64 i ARM64, macOS Intel i Apple Silicon oraz Linux x64 i ARM64. Po udanych kompilacjach łączy pakiety i plik SHA256SUMS w artefakt SmartRouter-release. Pakiety są dostępne w wynikach uruchomienia workflow. Workflow nie publikuje samodzielnie wydania.
+Workflow .github/workflows/release.yml uruchamia się po dodaniu taga v0.1.0 lub ręcznie. Przygotowuje artefakty Windows x64 i ARM64, macOS Intel i Apple Silicon oraz Linux x64 i ARM64. Po udanych kompilacjach łączy pakiety i plik SHA256SUMS w artefakt Vane Code-release. Pakiety są dostępne w wynikach uruchomienia workflow. Workflow nie publikuje samodzielnie wydania.
 
 Na Linuksie można zainstalować AppImage dla bieżącego użytkownika poleceniem:
 
-    bash scripts/install-linux.sh /ścieżka/do/SmartRouter.AppImage
+    bash scripts/install-linux.sh /ścieżka/do/Vane Code.AppImage
 
 Na macOS pakiety DMG powstają osobno dla obu architektur. Natywne formaty i działanie aplikacji wymagają weryfikacji na systemach docelowych. Dystrybucje Linuksa muszą zapewniać zgodne biblioteki systemowe. Dostępność wszystkich platform w tym projekcie nie została potwierdzona.

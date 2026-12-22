@@ -1,4 +1,4 @@
-﻿; Custom single page SmartRouter installer. Build with APP_EXE, OUT_FILE and VERSION defines.
+; Custom single page Vane Code installer. Build with APP_EXE, OUT_FILE and VERSION defines.
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
@@ -9,13 +9,13 @@
   !error "OUT_FILE is required"
 !endif
 !ifndef VERSION
-  !define VERSION "0.2.0"
+  !define VERSION "0.3.0"
 !endif
 
-Name "SmartRouter ${VERSION}"
+Name "Vane Code ${VERSION}"
 Unicode true
 OutFile "${OUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\SmartRouter"
+InstallDir "$LOCALAPPDATA\Programs\VaneCode"
 RequestExecutionLevel user
 Icon "..\src-tauri\icons\icon.ico"
 UninstallIcon "..\src-tauri\icons\icon.ico"
@@ -46,10 +46,10 @@ Function Welcome
   ShowWindow $0 0
   GetDlgItem $0 $HWNDPARENT 3
   ShowWindow $0 0
-  ${NSD_CreateLabel} 18u 17u 230u 14u "SMARTROUTER  /  DESKTOP"
+  ${NSD_CreateLabel} 18u 17u 230u 14u "VANE CODE  /  DESKTOP"
   Pop $0
   SetCtlColors $0 0xA8B4FF 0x111419
-  ${NSD_CreateLabel} 18u 40u 250u 25u "SmartRouter"
+  ${NSD_CreateLabel} 18u 40u 250u 25u "Vane Code"
   Pop $Title
   CreateFont $1 "Segoe UI" 20 700
   SendMessage $Title ${WM_SETFONT} $1 1
@@ -71,13 +71,13 @@ Function InstallFromPage
   SendMessage $Progress 0x0402 20 0
   ClearErrors
   SetOutPath "$INSTDIR"
-  File /oname=SmartRouter.exe "${APP_EXE}"
+  File /oname=VaneCode.exe "${APP_EXE}"
   IfErrors install_failed
   SendMessage $Progress 0x0402 75 0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\SmartRouter"
-  CreateShortcut "$SMPROGRAMS\SmartRouter\SmartRouter.lnk" "$INSTDIR\SmartRouter.exe"
-  CreateShortcut "$SMPROGRAMS\SmartRouter\Odinstaluj.lnk" "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\VaneCode"
+  CreateShortcut "$SMPROGRAMS\VaneCode\VaneCode.lnk" "$INSTDIR\VaneCode.exe"
+  CreateShortcut "$SMPROGRAMS\VaneCode\Odinstaluj.lnk" "$INSTDIR\Uninstall.exe"
   SendMessage $Progress 0x0402 100 0
   SendMessage $Status ${WM_SETTEXT} 0 "STR:Gotowe"
   Goto install_done
@@ -93,14 +93,14 @@ Function HideFinalizePage
 FunctionEnd
 
 Section "-Finalize"
-  Exec '"$INSTDIR\SmartRouter.exe"'
+  Exec '"$INSTDIR\VaneCode.exe"'
 SectionEnd
 
 Section "Uninstall"
-  Delete "$SMPROGRAMS\SmartRouter\SmartRouter.lnk"
-  Delete "$SMPROGRAMS\SmartRouter\Odinstaluj.lnk"
-  RMDir "$SMPROGRAMS\SmartRouter"
-  Delete "$INSTDIR\SmartRouter.exe"
+  Delete "$SMPROGRAMS\VaneCode\VaneCode.lnk"
+  Delete "$SMPROGRAMS\VaneCode\Odinstaluj.lnk"
+  RMDir "$SMPROGRAMS\VaneCode"
+  Delete "$INSTDIR\VaneCode.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

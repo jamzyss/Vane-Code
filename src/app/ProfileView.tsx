@@ -42,7 +42,7 @@ export function ProfileView({ onProfileChange }: { onProfileChange: (p: LocalPro
     return i === 0 || m !== Number(all[i - 1].date.slice(5, 7)) ? months[m] : "";
   }), [days]);
   const max = Math.max(1, ...days.map(d => d.tokens || d.messages));
-  const shareText = profile && stats ? `SmartRouter · ${profile.name}\nOstatni rok\nTokeny: ${number(stats.tokens)}\nWiadomości: ${stats.messages}\nAktywne dni: ${stats.activeDays}\nNajdłuższa seria: ${stats.longestStreak} dni` : "";
+  const shareText = profile && stats ? `Vane Code · ${profile.name}\nOstatni rok\nTokeny: ${number(stats.tokens)}\nWiadomości: ${stats.messages}\nAktywne dni: ${stats.activeDays}\nNajdłuższa seria: ${stats.longestStreak} dni` : "";
   const copyText = async () => { try { await navigator.clipboard.writeText(shareText); setNotice("Skopiowano tekst."); } catch { setNotice("Nie udało się skopiować tekstu."); } };
   const copyImage = async (download = false) => {
     try {
@@ -50,14 +50,14 @@ export function ProfileView({ onProfileChange }: { onProfileChange: (p: LocalPro
       const ctx = canvas.getContext("2d"); if (!ctx) throw new Error();
       ctx.fillStyle = "#14171C"; ctx.fillRect(0, 0, 1000, 520);
       ctx.fillStyle = "#0A84FF"; ctx.fillRect(48, 48, 8, 420);
-      ctx.fillStyle = "#FFFFFF"; ctx.font = "bold 42px sans-serif"; ctx.fillText(profile?.name ?? "SmartRouter", 85, 110, 850);
-      ctx.fillStyle = "#A5ACB8"; ctx.font = "24px sans-serif"; ctx.fillText("SmartRouter · Ostatni rok", 85, 157);
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "bold 42px sans-serif"; ctx.fillText(profile?.name ?? "Vane Code", 85, 110, 850);
+      ctx.fillStyle = "#A5ACB8"; ctx.font = "24px sans-serif"; ctx.fillText("Vane Code · Ostatni rok", 85, 157);
       ctx.fillStyle = "#FFFFFF"; ctx.font = "30px sans-serif";
       [`Tokeny  ${number(stats?.tokens ?? 0)}`, `Wiadomości  ${stats?.messages ?? 0}`, `Aktywne dni  ${stats?.activeDays ?? 0}`, `Najdłuższa seria  ${stats?.longestStreak ?? 0} dni`].forEach((s, i) => ctx.fillText(s, 85, 230 + i * 65, 850));
       const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error()), "image/png"));
       if (download) {
         const url = URL.createObjectURL(blob);
-        const link = document.createElement("a"); link.href = url; link.download = "SmartRouter-profil.png"; link.click();
+        const link = document.createElement("a"); link.href = url; link.download = "Vane Code-profil.png"; link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000); setNotice("Przygotowano obraz do zapisania.");
       } else {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); setNotice("Skopiowano obraz.");

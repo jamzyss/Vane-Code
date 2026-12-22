@@ -11,7 +11,7 @@ pub struct Profile {
     pub color: String,
 }
 impl Default for Profile {
-    fn default() -> Self { Self { name: "Profil lokalny".into(), initials: "SR".into(), color: "#174680".into() } }
+    fn default() -> Self { Self { name: "Profil lokalny".into(), initials: "VC".into(), color: "#174680".into() } }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

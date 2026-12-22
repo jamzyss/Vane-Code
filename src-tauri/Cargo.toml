@@ -1,12 +1,12 @@
 [package]
-name = "smartrouter"
-version = "0.2.0"
-description = "SmartRouter local AI model router"
-authors = ["SmartRouter"]
+name = "vane-code"
+version = "0.3.0"
+description = "Vane Code local AI model router"
+authors = ["Vane Code"]
 edition = "2021"
 
 [lib]
-name = "smartrouter_lib"
+name = "vane_code_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
