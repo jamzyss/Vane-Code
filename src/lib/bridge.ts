@@ -34,9 +34,15 @@ export function generatedImageUrl(content: string): string | null {
   } catch { return null; }
 }
 
+const demoTime = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const demoChats: ChatSummary[] = [
-  { id: "demo-1", title: "Refaktor logiki routingu", updatedAt: new Date().toISOString() },
-  { id: "demo-2", title: "Kierunek wizualny landing page", updatedAt: new Date().toISOString() },
+  { id: "demo-new", title: "Nowa rozmowa", updatedAt: demoTime(0) },
+  { id: "demo-1", title: "Refaktor logiki routingu", updatedAt: demoTime(12) },
+  { id: "demo-2", title: "Kierunek wizualny landing page", updatedAt: demoTime(45) },
+  { id: "demo-3", title: "Komponent listy zadań", updatedAt: demoTime(130) },
+  { id: "demo-4", title: "Plan wdrożenia aplikacji", updatedAt: demoTime(1500) },
+  { id: "demo-5", title: "Notatki do sprintu", updatedAt: demoTime(2800) },
+  { id: "demo-6", title: "Pomysły na dokumentację", updatedAt: demoTime(4400) },
 ];
 
 export async function listChats(): Promise<ChatSummary[]> {
@@ -78,16 +84,19 @@ export async function deleteChat(id: string): Promise<void> {
 
 export async function getMessages(chatId: string): Promise<Message[]> {
   if (isNative) return invoke("get_messages", { chatId });
-  return chatId === "demo-1" ? [
-    {
-      id: "sample-user", role: "user", createdAt: "2026-12-21T09:18:00Z",
-      content: "Pomóż mi zaprojektować prosty routing modeli dla zadań programistycznych.",
-    },
-    {
-      id: "sample-assistant", role: "assistant", createdAt: "2026-12-21T09:18:02Z",
-      content: "Zacznij od klasyfikacji intencji i tabeli rankingu jako danych. Dla zadań programistycznych sprawdź dostępność modeli, a potem wybierz najwyżej oceniony model spośród tych, które użytkownik podłączył. Jeśli jego limit jest niski, przejdź do kolejnej pozycji i pokaż krótkie uzasadnienie wyboru.",
-      modelId: "qwen2.5-coder:7b", taskType: "coding", routeReason: "Najlepszy wynik dla kodu · model lokalny · bez kosztu API",
-    },
+  if (chatId === "demo-new") return [];
+  const samples: Record<string, { prompt: string; answer: string }> = {
+    "demo-1": { prompt: "Pomóż mi zaprojektować prosty routing modeli dla zadań programistycznych.", answer: "Zacznij od klasyfikacji intencji i tabeli rankingu jako danych. Dla zadań programistycznych sprawdź dostępność modeli, a potem wybierz najwyżej oceniony model spośród tych, które użytkownik podłączył. Jeśli jego limit jest niski, przejdź do kolejnej pozycji i pokaż krótkie uzasadnienie wyboru." },
+    "demo-2": { prompt: "Zaproponuj spójny kierunek dla strony produktu.", answer: "Postaw na czytelną typografię, krótką hierarchię treści i niewiele kolorów akcentowych." },
+    "demo-3": { prompt: "Przygotuj komponent React do zarządzania zadaniami.", answer: "Rozdziel stan filtrowania od widoku elementów i dodaj dostępne etykiety dla ikon." },
+    "demo-4": { prompt: "Omów kolejne etapy wdrożenia na Windows.", answer: "Najpierw sprawdź zależności środowiska, potem zbuduj aplikację i przetestuj instalator na czystym profilu." },
+    "demo-5": { prompt: "Zbierz najważniejsze ustalenia z tego sprintu.", answer: "Podsumuj ukończone zadania, decyzje projektowe i ryzyka następnego etapu." },
+    "demo-6": { prompt: "Jak uporządkować dokumentację projektu?", answer: "Zacznij od strony głównej z uruchomieniem, funkcjami i odsyłaczami do utrzymania." },
+  };
+  const sample = samples[chatId];
+  return sample ? [
+    { id: `${chatId}-user`, role: "user", createdAt: demoTime(30), content: sample.prompt },
+    { id: `${chatId}-assistant`, role: "assistant", createdAt: demoTime(29), content: sample.answer, modelId: "qwen2.5-coder:7b", taskType: "coding", routeReason: "Model lokalny · odpowiedź demonstracyjna" },
   ] : [];
 }
 
@@ -297,8 +306,14 @@ export async function stopGeneration(chatId: string): Promise<void> {
 }
 
 export interface ProjectSpace { id: string; name: string }
-const previewSpaces: ProjectSpace[] = [];
-const previewChatSpaces = new Map<string, string>();
+const previewSpaces: ProjectSpace[] = [
+  { id: "demo-space-code", name: "Projekt aplikacji" },
+  { id: "demo-space-design", name: "Design system" },
+];
+const previewChatSpaces = new Map<string, string>([
+  ["demo-1", "demo-space-code"], ["demo-3", "demo-space-code"], ["demo-4", "demo-space-code"],
+  ["demo-2", "demo-space-design"], ["demo-5", "demo-space-design"],
+]);
 export async function listSpaces(): Promise<ProjectSpace[]> {
   return isNative ? invoke("list_spaces") : [...previewSpaces];
 }
@@ -338,4 +353,18 @@ export async function importTeam(template: import("./teamTemplate").TeamTemplate
   for (const role of roles) await saveRole(role);
   await saveTeam(team);
   return { team, roles };
+}
+
+export interface ThreadMetadata { id: string; preview: string; spaceId: string | null }
+export async function listThreadMetadata(): Promise<ThreadMetadata[]> {
+  if (isNative) return invoke("list_thread_metadata");
+  const previews: Record<string, string> = {
+    "demo-1": "Zacznij od klasyfikacji intencji i tabeli rankingu…",
+    "demo-2": "Zaproponuj spójny kierunek dla strony produktu.",
+    "demo-3": "Przygotuj komponent React do zarządzania zadaniami.",
+    "demo-4": "Omów kolejne etapy wdrożenia na Windows.",
+    "demo-5": "Zbierz najważniejsze ustalenia z tego sprintu.",
+    "demo-6": "Jak uporządkować dokumentację projektu?",
+  };
+  return demoChats.map(chat => ({ id: chat.id, preview: previews[chat.id] ?? "", spaceId: previewChatSpaces.get(chat.id) ?? null }));
 }

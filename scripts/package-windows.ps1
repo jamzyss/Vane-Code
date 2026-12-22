@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.3.0",
+    [string]$Version = "0.4.0",
     [string]$Makensis = "makensis",
     [ValidateSet("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")]
     [string]$Target = "x86_64-pc-windows-msvc",

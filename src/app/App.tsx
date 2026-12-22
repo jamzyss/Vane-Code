@@ -1,15 +1,11 @@
-import vaneIcon from "../assets/vane-icon.png";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  Activity, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronRight, ClipboardCheck,
-  CircleHelp, Command, Cpu, ExternalLink, FileText, Gauge, GitCompareArrows,
-  ImagePlus, Layers3, RefreshCw, Menu, MessageSquare, Moon, MoreHorizontal, Plus, Search, Settings2,
-  ShieldCheck, Sparkles, Sun, WandSparkles, X,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, ArrowRight, Bot, Check, ChevronDown, CircleHelp, Cpu, ExternalLink, FileText, Plus, Search, ImagePlus, MessageSquare, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { TeamRunner } from "./TeamRunner";
+import { TitleBar, IconRail, Sidebar, SidebarResize, ChatCanvas, type RailMode } from "./workspace/WorkspaceShell";
+import { Composer } from "./workspace/Composer";
 import { MemoryView } from "./MemoryView";
 import { RankingView } from "./RankingView";
 import { McpView } from "./McpView";
@@ -62,8 +58,41 @@ export function App() {
     sync(); media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, [preferences.followSystem]);
-  const shortcutModifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(280);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [railMode, setRailMode] = useState<RailMode>("threads");
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [tabOpen, setTabOpen] = useState(true);
+  const history = useRef<{ view: ViewKey; chat: ChatSummary }[]>([]);
+  const historyPosition = useRef(-1);
+  const restoringHistory = useRef(false);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  useEffect(() => {
+    if (view !== "chat") setTabOpen(true);
+    if (restoringHistory.current) { restoringHistory.current = false; return; }
+    const entries = history.current;
+    const current = entries[historyPosition.current];
+    if (current?.view === view && current.chat.id === activeChat.id) return;
+    entries.splice(historyPosition.current + 1);
+    entries.push({ view, chat: activeChat });
+    historyPosition.current = entries.length - 1;
+    setHistoryIndex(historyPosition.current);
+  }, [view, activeChat.id]);
+  const moveHistory = (direction: -1 | 1) => {
+    const index = historyPosition.current + direction;
+    const entry = history.current[index];
+    if (!entry) return;
+    restoringHistory.current = true;
+    historyPosition.current = index; setHistoryIndex(index);
+    const chat = chats.find(c => c.id === entry.chat.id) ?? entry.chat;
+    activeChatIdRef.current = chat.id;
+    setActiveChat(chat); setView(entry.view); setTabOpen(true);
+    if (entry.view === "chat") {
+      setRailMode("threads");
+      void getMessages(chat.id).then(result => { if (activeChatIdRef.current === chat.id) setMessages(result); });
+    }
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   const [managingChat, setManagingChat] = useState<ChatSummary | null>(null);
   const [compareMode, setCompareMode] = useState(false);
@@ -141,12 +170,11 @@ export function App() {
   }, [notice]);
 
   const connectedCount = providers.filter((provider) => provider.connected).length;
-  const greetingName = useMemo(() => new Intl.DateTimeFormat("pl-PL", { hour: "numeric" }).format(new Date()), []);
 
   const openChat = async (chat: ChatSummary) => {
     activeChatIdRef.current = chat.id;
     setActiveChat(chat);
-    setView("chat");
+    setView("chat"); setTabOpen(true); setRailMode("threads");
     setMessages(await getMessages(chat.id));
   };
 
@@ -158,7 +186,8 @@ export function App() {
     setChats((current) => [chat, ...current]);
     setActiveChat(chat);
     setMessages([]);
-    setView("chat");
+    setView("chat"); setTabOpen(true); setRailMode("threads");
+    return chat;
   };
 
   const renameCurrentChat = async (id: string, title: string) => {
@@ -202,30 +231,33 @@ export function App() {
     });
   };
 
-  const submit = async (content: string, image = false) => {
+  const submit = async (content: string, image = false, target?: ChatSummary) => {
+    const chat = target ?? activeChat;
     if (!content.trim() || busy) return;
     if (compareMode && (!selectedModel || !compareModel)) { await openModelPicker("primary"); return; }
     setBusy(true);
     stopRequested.current = false;
-    generationChat.current = activeChat.id;
+    generationChat.current = chat.id;
     setCanStop(!!generationChat.current);
     setDraftPrompt("");
     const userMessage: Message = { id: crypto.randomUUID(), role: "user", content, createdAt: new Date().toISOString() };
     setMessages((current) => [...current, userMessage]);
-    if (activeChat.title === "Nowa rozmowa") {
+    const updatedAt = new Date().toISOString();
+    setChats(current => current.map(c => c.id === chat.id ? { ...c, updatedAt } : c));
+    if (chat.title === "Nowa rozmowa") {
       const title = content.slice(0, 42) + (content.length > 42 ? "…" : "");
       setActiveChat((current) => ({ ...current, title }));
-      setChats((current) => current.map((chat) => chat.id === activeChat.id ? { ...chat, title } : chat));
+      setChats((current) => current.map((chat) => chat.id === chat.id ? { ...chat, title } : chat));
     }
     try {
       if (image) {
-        const result = await generateImage(activeChat.id, content);
+        const result = await generateImage(chat.id, content);
         if (result) setMessages((current) => [...current, result]);
         else setNotice("Generowanie obrazu zatrzymane.");
       } else if (compareMode && selectedModel && compareModel) {
-        await compareMessage(activeChat.id, content, [selectedModel, compareModel], applyDelta);
+        await compareMessage(chat.id, content, [selectedModel, compareModel], applyDelta);
       } else {
-        await sendMessage(activeChat.id, content, applyDelta, selectedModel ?? undefined, activeRole?.id, mcpIds);
+        await sendMessage(chat.id, content, applyDelta, selectedModel ?? undefined, activeRole?.id, mcpIds);
       }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Nie udało się wysłać wiadomości.");
@@ -268,7 +300,6 @@ export function App() {
     }
   };
 
-  const navigate = (next: ViewKey) => setView(next);
 
   const openModelPicker = async (target: "primary" | "compare") => {
     setModelPicker(target);
@@ -294,83 +325,69 @@ export function App() {
   };
 
   return (
-    <main className={darkMode ? "shell" : "shell light"}>
-      <aside className={`sidebar ${sidebarOpen ? "" : "collapsed"}`}>
-        <div className="brand-row">
-          <div className="brand-mark vane-brand"><img src={vaneIcon} alt="" /></div>
-          {sidebarOpen && <span className="brand-name">Vane <span>Code</span></span>}
-          <button className="icon-button sidebar-collapse" title="Zwiń pasek" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={16} /></button>
-        </div>
-
-        <div className="workspace-chip"><div className="workspace-avatar">{initials[0]}</div>{sidebarOpen && <><div className="workspace-copy"><b>Workspace</b><small>Personal space</small></div><ChevronDown size={14} /></>}</div>
-
-        <div className="sidebar-actions">
-          <button className="new-chat-button" onClick={newChat}><Plus size={16} />{sidebarOpen && <span>Nowy czat</span>}<kbd>{sidebarOpen ? shortcutModifier + " K" : ""}</kbd></button>
-          {sidebarOpen && <button className="search-button" onClick={() => setSearchOpen(true)}><Search size={15} /><span>Szukaj</span><kbd>{shortcutModifier} F</kbd></button>}
-        </div>
-
-        <div className="side-section">
-          {sidebarOpen && <span className="section-label">PRZESTRZEŃ</span>}
-          <NavButton active={view === "chat"} icon={<MessageSquare size={16} />} label="Czaty" onClick={() => navigate("chat")} collapsed={!sidebarOpen} />
-          <NavButton active={view === "memory"} icon={<Layers3 size={16} />} label="Pamięć projektu" onClick={() => navigate("memory")} collapsed={!sidebarOpen} />
-          <NavButton active={view === "teams"} icon={<Bot size={16} />} label="Zespoły" onClick={() => navigate("teams")} collapsed={!sidebarOpen} />
-          <NavButton active={view === "ranking"} icon={<Gauge size={16} />} label="Ranking modeli" onClick={() => navigate("ranking")} collapsed={!sidebarOpen} />
-          <NavButton active={view === "mcp"} icon={<Command size={16} />} label="Integracje MCP" onClick={() => navigate("mcp")} collapsed={!sidebarOpen} />
-          <NavButton active={view === "updates"} icon={<RefreshCw size={16} />} label="Aktualizacje" onClick={() => navigate("updates")} collapsed={!sidebarOpen} />
-          <NavButton active={view === "review"} icon={<ClipboardCheck size={16} />} label="Przegląd wydania" onClick={() => navigate("review")} collapsed={!sidebarOpen} />
-        </div>
-
-        <div className="side-section chat-section">
-          {sidebarOpen && <div className="section-heading"><span className="section-label">OSTATNIE</span><button className="tiny-icon" title="Zarządzaj bieżącą rozmową" onClick={() => setManagingChat(activeChat)}><MoreHorizontal size={15} /></button></div>}
-          {sidebarOpen && chats.slice(0, 7).map((chat) => <button key={chat.id} className={`chat-link ${chat.id === activeChat.id ? "selected" : ""}`} onClick={() => void openChat(chat)} onContextMenu={(event) => { event.preventDefault(); setManagingChat(chat); }}><span className="chat-link-dot" />{chat.title}</button>)}
-        </div>
-
-        <div className="sidebar-bottom">
-          {sidebarOpen && usage.totalRequests > 0 && <button className="usage-summary" onClick={() => setView("ranking")}><Gauge size={14} /><span><b>{usage.localRequests} żądań lokalnych</b><small>{usage.totalRequests} łącznie · {usage.todayRequests} dzisiaj</small>{usage.estimatedSavingsPln != null && <small>Szacowana oszczędność {usage.estimatedSavingsPln.toLocaleString("pl-PL", { style: "currency", currency: "PLN" })}</small>}</span></button>}
-          <div className={`provider-status ${sidebarOpen ? "" : "centered"}`}>
-            <div className="provider-stack"><span className="provider-orb ollama"><Cpu size={12} /></span><span className="provider-orb openai"><Sparkles size={11} /></span></div>
-            {sidebarOpen && <div className="provider-summary"><b>{connectedCount} podłączone</b><small>{connectedCount ? "Router gotowy" : "Skonfiguruj dostawcę"}</small></div>}
-            {sidebarOpen && <button className="tiny-icon" title="Ustawienia dostawców" onClick={() => setSettingsOpen(true)}><ChevronRight size={15} /></button>}
+    <main className={`workspace-shell ${darkMode ? "" : "workspace-light"}`} onContextMenu={e => { if (import.meta.env.PROD) e.preventDefault(); }}>
+      <TitleBar title={view === "chat" ? activeChat.title : ({ memory: "Pamięć projektu", teams: "Zespoły", mcp: "Integracje MCP", ranking: "Ranking modeli", review: "Przegląd wydania", profile: "Profil", updates: "Aktualizacje" } as Record<string, string>)[view]}
+        tabOpen={tabOpen} canBack={historyIndex > 0} canForward={historyIndex < history.current.length - 1}
+        sidebarOpen={sidebarOpen} panelOpen={panelOpen} onBack={() => moveHistory(-1)} onForward={() => moveHistory(1)}
+        onSidebar={() => setSidebarOpen(v => !v)} onPanel={() => setPanelOpen(v => !v)}
+        onCloseTab={() => { setTabOpen(false); setView("chat"); setRailMode("threads"); }} />
+      <div className="workspace-body">
+        <IconRail mode={railMode} unread={unreadCount} initials={localProfile?.initials || initials}
+          color={localProfile?.color} connected={connectedCount > 0}
+          onMode={mode => { setRailMode(mode); setSidebarOpen(true); if (mode === "threads" || mode === "inbox") { setView("chat"); } }}
+          onHelp={() => setHelpOpen(true)} onSettings={() => setSettingsOpen(true)}
+          onProfile={() => { setView("profile"); setTabOpen(true); }} onUpdates={() => { setView("updates"); setRailMode("logs"); setTabOpen(true); }} />
+        {sidebarOpen && <>
+          <div className="sidebar-size" style={{ width: sidebarWidth }}>
+            <Sidebar mode={railMode} chats={chats} activeId={tabOpen && view === "chat" ? activeChat.id : ""} view={view} busy={busy}
+              onOpen={chat => void openChat(chat)} onManage={setManagingChat} onNew={() => void newChat()}
+              onView={next => { setView(next); setTabOpen(true); }} onUnreadCount={setUnreadCount} onTheme={() => setDarkMode(!darkMode)} />
           </div>
-          <button className={`profile-button ${sidebarOpen ? "" : "centered"}`} onClick={() => setView("profile")}><div className="profile-avatar" style={{ backgroundColor: localProfile?.color }}>{localProfile?.initials || initials}</div>{sidebarOpen && <><span className="profile-name">{localProfile?.name || displayName || "Profil lokalny"}</span><Settings2 size={15} /></>}</button>
-        </div>
-      </aside>
-
-      <section className="main-panel">
-        <header className="topbar">
-          <div className="breadcrumbs"><span>{view === "profile" ? "Profil" : view === "updates" ? "Aktualizacje" : view === "chat" ? "Czaty" : view === "memory" ? "Pamięć projektu" : view === "teams" ? "Zespoły agentów" : view === "ranking" ? "Ranking modeli" : view === "review" ? "Przegląd wydania" : "Integracje MCP"}</span><ChevronRight size={13} /><b>{view === "chat" ? activeChat.title : "Workspace"}</b></div>
-          <div className="topbar-right"><div className="privacy-label"><ShieldCheck size={14} /><span>Lokalnie i prywatnie</span></div><button className="icon-button theme-toggle" title="Zmień motyw" onClick={() => setDarkMode(!darkMode)}>{darkMode ? <Sun size={16} /> : <Moon size={16} />}</button><button className="icon-button" title="Pomoc" aria-label="Pomoc" onClick={() => setHelpOpen(true)}><CircleHelp size={16} /></button></div>
-        </header>
-
-        <div className="content-wrap">
+          <SidebarResize width={sidebarWidth} onWidth={setSidebarWidth} />
+        </>}
+        <section className="workspace-main">
+          <div className="workspace-content">
           {view === "chat" ? (
-            <>
-              {messages.length === 0 ? <Welcome name={displayName} time={greetingName} onSuggestion={submit} onSettings={() => { if (connectedCount) setSettingsOpen(true); else { setOnboardingStep(0); setOnboardingOpen(true); } }} /> : <div className={`conversation ${compareMode ? "compare" : ""}`}>
-                <div className="message-list">
-                  {messages.map((message, index) => {
-                    const id = message.comparisonId;
-                    if (!id) return <MessageRow key={message.id} message={message} mcpIds={mcpIds} onToolResult={(result) => setDraftPrompt(result)} routeOpen={routeOpen === message.id} onToggleRoute={() => setRouteOpen(routeOpen === message.id ? null : message.id)} onChooseModel={() => void openModelPicker("primary")} />;
-                    if (messages.slice(0, index).some((item) => item.comparisonId === id)) return null;
-                    return <div className="comparison-grid" key={id}>{messages.filter((item) => item.comparisonId === id).map((item) => <div className="comparison-card" key={item.id}><b>{item.modelId}</b><ReactMarkdown remarkPlugins={[remarkGfm]}>{item.content || "Oczekiwanie na odpowiedź…"}</ReactMarkdown><button disabled={busy || !item.done} onClick={() => void pickWinner(id, item.id)}>{messages.filter((item) => item.comparisonId === id).length > 1 ? "Wybierz odpowiedź" : "Dodaj do rozmowy"}</button></div>)}</div>;
-                  })}
-                  {busy && <div className="assistant-row pending"><div className="assistant-avatar"><Sparkles size={14} /></div><div><div className="thinking"><i /><i /><i /></div><span>Router dobiera model…</span></div></div>}
-                  <div ref={endRef} />
+            <div className="chat-workspace">
+              <ChatCanvas empty={!tabOpen || messages.length === 0}>
+                <div className={`conversation ${compareMode ? "compare" : ""}`}>
+                  <div className="message-list">
+                    {messages.map((message, index) => {
+                      const id = message.comparisonId;
+                      if (!id) return <MessageRow key={message.id} message={message} mcpIds={mcpIds} onToolResult={result => setDraftPrompt(result)} routeOpen={routeOpen === message.id} onToggleRoute={() => setRouteOpen(routeOpen === message.id ? null : message.id)} onChooseModel={() => void openModelPicker("primary")} />;
+                      if (messages.slice(0, index).some(item => item.comparisonId === id)) return null;
+                      return <div className="comparison-grid" key={id}>{messages.filter(item => item.comparisonId === id).map(item => <div className="comparison-card" key={item.id}><b>{item.modelId}</b><ReactMarkdown remarkPlugins={[remarkGfm]}>{item.content || "Oczekiwanie na odpowiedź…"}</ReactMarkdown><button disabled={busy || !item.done} onClick={() => void pickWinner(id, item.id)}>Wybierz odpowiedź</button></div>)}</div>;
+                    })}
+                    {busy && <div className="assistant-row pending"><div className="assistant-avatar"><Sparkles size={14} /></div><div><div className="thinking"><i /><i /><i /></div><span>Generowanie odpowiedzi…</span></div></div>}
+                    <div ref={endRef} />
+                  </div>
                 </div>
-              </div>}
-              <div className="composer-wrap">
+              </ChatCanvas>
+              <div className="workspace-composer">
                 {activeRole && <div className="composer-context"><Bot size={13} />{activeRole.name}<button onClick={() => setActiveRole(null)}>Usuń rolę <X size={12} /></button></div>}
-                {messages.length > 0 && <div className="composer-context"><span className="context-pulse" />Router aktywny <span className="context-sep">·</span> {connectedCount ? `${connectedCount} dostawców gotowych` : "brak podłączonych modeli"}<button onClick={() => setSettingsOpen(true)}>Konfiguruj <ArrowRight size={12} /></button></div>}
-                <Composer canStop={canStop} onStop={() => void stop()} onMcp={() => setMcpPicker(true)} mcpCount={mcpIds.length} initialDraft={draftPrompt} onSubmit={submit} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }} compareMode={compareMode} onSettings={() => void openModelPicker("primary")} modelLabel={selectedModel?.modelId} />
-                <div className="composer-foot"><span><ShieldCheck size={12} />Twoje rozmowy zostają na tym urządzeniu</span><span><kbd>↵</kbd> wyślij <kbd>⇧ ↵</kbd> nowa linia</span></div>
+                <Composer canStop={canStop} onStop={() => void stop()} onMcp={() => setMcpPicker(true)} mcpCount={mcpIds.length}
+                  initialDraft={draftPrompt} onSubmit={(text, image) => {
+                    if (tabOpen) void submit(text, image);
+                    else void newChat().then(chat => submit(text, image, chat)).catch(() => setNotice("Nie udało się utworzyć rozmowy."));
+                  }} busy={busy} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
+                  compareMode={compareMode} onSettings={() => void openModelPicker("primary")} modelLabel={selectedModel?.modelId} />
               </div>
-            </>
+            </div>
           ) : view === "profile" ? <ProfileView onProfileChange={(p) => { setLocalProfile(p); setPreferences(current => ({ ...current, displayName: p.name })); }} /> : view === "updates" ? <UpdatesView busy={busy} /> : view === "ranking" ? <RankingView onRunBenchmark={(prompt, model) => {
             if (busy) return;
             void newChat().then(() => { setSelectedModel(model); setCompareMode(false); setActiveRole(null); setMcpIds([]); setDraftPrompt(prompt); })
               .catch(() => setNotice("Nie udało się otworzyć zadania."));
           }} /> : view === "memory" ? <MemoryView chatId={activeChat.id} chatTitle={activeChat.title} busy={busy} /> : view === "teams" ? <TeamsView roles={roles} onImportedRoles={(items) => setRoles((current) => [...current, ...items])} busy={busy} onRun={(task, team) => void runTeam(task, team)} onSave={storeRole} onDelete={removeRole} onUse={(role) => { setActiveRole(role); setView("chat"); }} /> : view === "review" ? <ReviewView onPropose={(prompt) => { setDraftPrompt(prompt); setCompareMode(false); setView("chat"); }} /> : <McpView />}
-        </div>
-      </section>
+          </div>
+        </section>
+        {panelOpen && <aside className="workspace-details">
+          <header><b>Szczegóły</b><button aria-label="Zamknij panel" onClick={() => setPanelOpen(false)}><X size={16} /></button></header>
+          <h3>{tabOpen ? activeChat.title : "Brak otwartej karty"}</h3>
+          <p>Wiadomości · {tabOpen ? messages.length : 0}</p>
+          <p>Połączeni dostawcy · {connectedCount}</p><p>Żądania lokalne · {usage.localRequests}</p>
+          <button onClick={() => setSettingsOpen(true)}>Ustawienia dostawców</button>
+        </aside>}
+      </div>
 
       <AnimatePresence>{helpOpen && <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
         <section className="settings-dialog model-dialog" role="dialog" aria-modal="true" aria-label="Pomoc">
@@ -399,10 +416,6 @@ export function App() {
       <AnimatePresence>{notice && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="toast"><CircleHelp size={15} />{notice}<button onClick={() => setNotice("")}><X size={14} /></button></motion.div>}</AnimatePresence>
     </main>
   );
-}
-
-function NavButton({ active, icon, label, onClick, collapsed, badge }: { active: boolean; icon: React.ReactNode; label: string; onClick: () => void; collapsed: boolean; badge?: string }) {
-  return <button className={`nav-button ${active ? "active" : ""}`} title={collapsed ? label : undefined} onClick={onClick}>{icon}{!collapsed && <><span>{label}</span>{badge && <small className="nav-badge">{badge}</small>}</>}</button>;
 }
 
 function McpPicker({ selected, onSave, onClose, onManage }: {
@@ -473,25 +486,6 @@ function Onboarding({ initialStep, providers, onClose, onConfigure, onStart }: {
   return <motion.div className="dialog-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><motion.section className="settings-dialog model-dialog onboarding-dialog" initial={{ y: 10 }} animate={{ y: 0 }}><header className="dialog-header"><span className="eyebrow">START / {step + 1} Z 3</span><button className="icon-button" onClick={onClose}><X size={16} /></button></header><div className="onboarding-body"><div className="onboarding-progress">{titles.map((title, index) => <i key={title} className={index <= step ? "active" : ""} />)}</div><h2>{titles[step]}</h2><p>{descriptions[step]}</p>{step === 1 && <div className="notes-list">{providers.filter((provider) => provider.detail !== "Wkrótce").map((provider) => <div className="note-card" key={provider.id}><span>{provider.name}</span><small>{provider.connected ? "Połączono" : "Niepołączony"}</small></div>)}</div>}{step === 1 && connected.some((provider) => provider.id === "ollama") && <div className="memory-editor"><small>Dodaj pobrane modele Ollama do rankingu bez oceny benchmarkowej.</small><button className="secondary-cta" onClick={() => void importModels()}>Dodaj modele Ollama</button><small>{importNotice}</small></div>}<div className="onboarding-actions">{step > 0 && <button className="tool-pill" onClick={() => setStep(step - 1)}>Wstecz</button>}{step === 0 && <button className="secondary-cta" onClick={onConfigure}>Konfiguruj dostawców <ArrowRight size={14} /></button>}{step === 1 && connected.length === 0 && <button className="secondary-cta" onClick={onConfigure}>Konfiguruj dostawców</button>}{step < 2 ? <button className="secondary-cta" onClick={() => setStep(step + 1)}>Dalej <ArrowRight size={14} /></button> : <button className="secondary-cta" onClick={onStart}>Otwórz czat <ArrowRight size={14} /></button>}</div></div></motion.section></motion.div>;
 }
 
-function Welcome({ name, time: _time, onSuggestion, onSettings }: { name: string; time: string; onSuggestion: (prompt: string) => void; onSettings: () => void }) {
-  return <div className="welcome-screen">
-    <div className="welcome-kicker"><span className="kicker-star"><img src={vaneIcon} alt="" width={18} height={18} /></span>Vane Code · Inteligentny routing</div>
-    <h1>{name ? `Hej, ${name}` : "Hej"}<span className="greeting-period">.</span><br /><em>Co dziś tworzymy?</em></h1>
-    <p className="welcome-copy">Jedno miejsce dla Twoich modeli. Vane Code dobierze właściwy model do zadania — i pokaże Ci dlaczego.</p>
-    <div className="quick-grid">
-      <Suggestion icon={<FileText size={17} />} title="Napisz coś" text="Post, mail lub dokument" onClick={() => onSuggestion("Napisz krótki, konkretny tekst o tym, jak AI może pomóc małym zespołom.")} />
-      <Suggestion icon={<Command size={17} />} title="Zbuduj coś" text="Kod, architektura, debug" onClick={() => onSuggestion("Zaproponuj strukturę React komponentu do zarządzania listą zadań.")} />
-      <Suggestion icon={<WandSparkles size={17} />} title="Wymyśl coś" text="Pomysły i kreatywne kierunki" onClick={() => onSuggestion("Wymyśl trzy wyraziste kierunki wizualne dla produktu AI dla twórców.")} />
-      <Suggestion icon={<Search size={17} />} title="Zbadaj temat" text="Porównanie i research" onClick={() => onSuggestion("Porównaj podejścia do lokalnego przechowywania kluczy API w aplikacji desktopowej.")} />
-    </div>
-    <div className="welcome-bottom"><div className="welcome-note"><span className="welcome-note-icon"><Gauge size={14} /></span><div><b>Router uczy się Twoich preferencji</b><small>Każdy wybór modelu pozostaje jawny i zmienialny.</small></div></div><button className="connect-cta" onClick={onSettings}>Podłącz pierwszy model <ArrowRight size={14} /></button></div>
-  </div>;
-}
-
-function Suggestion({ icon, title, text, onClick }: { icon: React.ReactNode; title: string; text: string; onClick: () => void }) {
-  return <button className="suggestion-card" onClick={onClick}><span className="suggestion-icon">{icon}</span><span className="suggestion-copy"><b>{title}</b><small>{text}</small></span><ArrowUp size={14} className="suggestion-arrow" /></button>;
-}
-
 function MessageRow({ message, routeOpen, onToggleRoute, onChooseModel, mcpIds, onToolResult }: { message: Message; routeOpen: boolean; onToggleRoute: () => void; onChooseModel: () => void; mcpIds: string[]; onToolResult: (result: string) => void }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -538,22 +532,6 @@ function McpProposal({ proposal, onResult }: {
       onResult(`Wynik narzędzia ${proposal.name}\n${result}`)}>Wstaw wynik do wiadomości</button></>}
   </div>;
 }
-
-function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onCompare, compareMode, onSettings, modelLabel, onMcp, mcpCount }: { canStop: boolean; onStop: () => void; initialDraft: string; onSubmit: (text: string, image?: boolean) => void; busy: boolean; onCompare: () => void; compareMode: boolean; onSettings: () => void; modelLabel?: string; onMcp: () => void; mcpCount: number }) {
-  const [value, setValue] = useState(initialDraft);
-  const lastDraft = useRef(initialDraft);
-  useEffect(() => {
-    if (initialDraft && initialDraft !== lastDraft.current) {
-      setValue((current) => current ? `${current}\n\n${initialDraft}` : initialDraft);
-    }
-    lastDraft.current = initialDraft;
-  }, [initialDraft]);
-  const [imageMode, setImageMode] = useState(false);
-  const textarea = useRef<HTMLTextAreaElement>(null);
-  const submit = () => { if (!value.trim() || busy) return; onSubmit(value.trim(), imageMode && !compareMode); setValue(""); if (textarea.current) textarea.current.style.height = "auto"; };
-  return <div className="composer-box"><textarea ref={textarea} value={value} onChange={(event) => { setValue(event.target.value); event.target.style.height = "auto"; event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`; }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); } }} placeholder={imageMode && !compareMode ? "Opisz obraz do wygenerowania…" : "Napisz wiadomość…"} rows={1} /><div className="composer-toolbar"><div className="composer-tools"><button className="tool-pill" onClick={onSettings}><span className="auto-mode-dot" />{modelLabel ?? "Auto"} <ChevronDown size={12} /></button><button className={`tool-pill ${mcpCount ? "selected" : ""}`} disabled={compareMode || imageMode} onClick={onMcp}><Command size={13} />MCP{mcpCount ? ` · ${mcpCount}` : ""}</button><button className={`tool-pill ${imageMode && !compareMode ? "selected" : ""}`} disabled={compareMode} onClick={() => setImageMode(!imageMode)}><ImagePlus size={13} />Obraz</button><button className={`tool-pill compare-pill ${compareMode ? "selected" : ""}`} onClick={() => { setImageMode(false); onCompare(); }}><GitCompareArrows size={13} />Porównaj</button></div><button className={`send-button ${value.trim() || canStop ? "ready" : ""}`} aria-label={canStop ? "Zatrzymaj generowanie" : "Wyślij wiadomość"} title={canStop ? "Zatrzymaj generowanie" : "Wyślij wiadomość"} disabled={canStop ? false : !value.trim() || busy} onClick={canStop ? onStop : submit}>{canStop ? <span className="stop-square" /> : busy ? <span className="send-spinner" /> : <ArrowUp size={16} />}</button></div></div>;
-}
-
 
 function TeamsView({ roles, onSave, onDelete, onUse, onRun, busy, onImportedRoles }: { onImportedRoles: (roles: AgentRole[]) => void; roles: AgentRole[]; onSave: (role: AgentRole) => Promise<void>; onDelete: (id: string) => Promise<void>; onUse: (role: AgentRole) => void; onRun: (task: string, team: AgentRole[]) => void; busy: boolean }) {
   const [name, setName] = useState("");

@@ -138,3 +138,7 @@ Na Linuksie można zainstalować AppImage dla bieżącego użytkownika polecenie
     bash scripts/install-linux.sh /ścieżka/do/Vane Code.AppImage
 
 Na macOS pakiety DMG powstają osobno dla obu architektur. Natywne formaty i działanie aplikacji wymagają weryfikacji na systemach docelowych. Dystrybucje Linuksa muszą zapewniać zgodne biblioteki systemowe. Dostępność wszystkich platform w tym projekcie nie została potwierdzona.
+
+## Wersja desktopowa 0.4.0
+
+Nowa powłoka pulpitu zawiera pasek tytułu z kartą rozmowy, pionowy pasek nawigacji, wyszukiwalne i filtrowane foldery rozmów, regulowany panel boczny oraz pole wiadomości przy dolnej krawędzi. W demonstracyjnym podglądzie znajdziesz przykładowe rozmowy. W aplikacji natywnej wątki są pobierane z lokalnej bazy SQLite. Ustawienie `decorations: false` w `src-tauri/tauri.conf.json` włącza własny pasek okna. Przeciąganie wykonuje komenda Tauri, a przyciski zarządzają rozmiarem i zamknięciem okna. Na Windowsie ta wersja wydaje instalator EXE oraz przenośne archiwum ZIP.

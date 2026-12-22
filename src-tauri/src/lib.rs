@@ -1560,6 +1560,34 @@ fn install_update_when_idle() -> Result<(), String> {
     Err("Brak pobranej aktualizacji do zainstalowania.".into())
 }
 
+#[tauri::command]
+fn window_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+    let result = match action.as_str() {
+        "drag" => window.start_dragging(),
+        "minimize" => window.minimize(),
+        "maximize" => if window.is_maximized().map_err(|e| e.to_string())? { window.unmaximize() } else { window.maximize() },
+        "close" => window.close(),
+        _ => return Err("Nieznana czynność okna.".into()),
+    };
+    result.map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadMetadata { id: String, preview: String, space_id: Option<String> }
+
+#[tauri::command]
+fn list_thread_metadata(state: State<'_, AppState>) -> Result<Vec<ThreadMetadata>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut statement = db.prepare(
+        "SELECT c.id, COALESCE((SELECT substr(m.content, 1, 240) FROM messages m WHERE m.chat_id=c.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1), ''), s.space_id FROM chats c LEFT JOIN chat_spaces s ON s.chat_id=c.id"
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map([], |row| Ok(ThreadMetadata {
+        id: row.get(0)?, preview: row.get::<_, String>(1)?.chars().take(240).collect(), space_id: row.get(2)?,
+    })).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1591,6 +1619,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            window_action,
+            list_thread_metadata,
             list_chats,
             search_chats,
             create_chat,

@@ -41,6 +41,6 @@ export function UpdatesView({ busy }: { busy: boolean }) {
     {notice && <p role="status">{notice}</p>}
     {notes && <div className="dialog-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setNotes(false); }}>
       <section className="local-modal" role="dialog" aria-modal="true" aria-label="Co nowego w Vane Code"><header><h2>Co nowego w Vane Code</h2><button className="local-icon" onClick={() => setNotes(false)} aria-label="Zamknij"><X size={16} /></button></header>
-      <h3>{packageInfo.version}</h3><ul><li>Nowa identyfikacja Vane Code i ikona aplikacji.</li></ul><h3>0.2.0</h3><ul><li>Połączenie z lokalnym OpenCode i wybór modelu.</li></ul><h3>0.1.0</h3><ul><li>Lokalny profil i mapa aktywności.</li><li>Ustawienia aktualizacji i informacje o wydaniu.</li></ul></section></div>}
+      <h3>{packageInfo.version}</h3><ul><li>Nowy ciemny obszar pracy z rozmowami, wyszukiwaniem i folderami.</li><li>Dodano pasek tytułu, karty, regulowaną szerokość panelu oraz pole rozmowy.</li></ul><h3>0.3.0</h3><ul><li>Identyfikacja Vane Code i odświeżona ikona aplikacji.</li></ul><h3>0.2.0</h3><ul><li>Połączenie z lokalnym OpenCode i wybór modelu.</li></ul><h3>0.1.0</h3><ul><li>Lokalny profil i mapa aktywności.</li><li>Ustawienia aktualizacji i informacje o wydaniu.</li></ul></section></div>}
   </main>;
 }

@@ -9,7 +9,7 @@
   !error "OUT_FILE is required"
 !endif
 !ifndef VERSION
-  !define VERSION "0.3.0"
+  !define VERSION "0.4.0"
 !endif
 
 Name "Vane Code ${VERSION}"
