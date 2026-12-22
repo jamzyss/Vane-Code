@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/dm-sans";
-import "@fontsource-variable/geist-mono/wght.css";
+import "@fontsource-variable/dm-sans/opsz.css";
+import "@fontsource-variable/geist-mono";
 import { App } from "./app/App";
 import "./styles.css";
 import "./app/workspace/workspace.css";

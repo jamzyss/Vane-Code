@@ -177,3 +177,7 @@ Uproszczono obszar roboczy: lista rozmów pokazuje tytuły i wiek, filtry przeni
 ## Wersja desktopowa 0.12.0
 
 Uproszczono UI zgodnie z audytem: usunięto powielone karty i wyszukiwarki, Code/Chat ma jeden przełącznik, a pusty szkic rozmowy nie jest zapisywany. Dodano formularz tworzenia projektu, jawne stany profilu/sidebaru, lokalny font Inter i audyt Playwright. Weryfikacja natywnego okna oraz integracji Tauri wymaga ponownego uruchomienia aplikacji z CDP.
+
+## Wersja desktopowa 0.15.0
+
+Interfejs przestrzega przepisu Vane Code: tokeny, DM Sans i Geist Mono, górna belka 48px, lista czatów z kartą „Cel dnia”, zwijanymi folderami i awatarami, start z płomieniem serii i szablonami, pole tekstowe z gooey pod „+”, menu modelu wyrastające z przycisku, dock z magnetycznym powiększaniem i limitami oraz panelem aktywności. Dodano menu czatu pod prawym przyciskiem z „Cofnij”, komendy `/nowy`, `/wyczysc`, `/pauza`, `/aktywnosc`, `/panel`, iskry i rozgrzewanie pola, wpadające cyfry, skeleton stron, wykres 53×7 i przełączniki 38×22. Szczegóły w `RELEASE_NOTES_0.15.0.md`.
