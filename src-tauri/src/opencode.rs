@@ -368,7 +368,12 @@ pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usiz
             .rev()
             .scan(0usize, |used, character| {
                 let next = character.len_utf16();
-                if *used + next > units { None } else { *used += next; Some(character) }
+                if *used + next > units {
+                    None
+                } else {
+                    *used += next;
+                    Some(character)
+                }
             })
             .collect::<Vec<_>>()
             .into_iter()
@@ -376,16 +381,29 @@ pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usiz
             .collect()
     }
     fn head_and_tail(value: &str, units: usize) -> String {
-        if value.encode_utf16().count() <= units { return value.to_owned(); }
+        if value.encode_utf16().count() <= units {
+            return value.to_owned();
+        }
         const MARKER: &str = "\n[…]\n";
-        if units <= MARKER.encode_utf16().count() { return tail(value, units); }
+        if units <= MARKER.encode_utf16().count() {
+            return tail(value, units);
+        }
         let head_units = units.saturating_mul(2) / 3;
         let mut used = 0;
-        let head: String = value.chars().take_while(|character| {
-            let next = character.len_utf16();
-            if used + next > head_units { false } else { used += next; true }
-        }).collect();
-        let tail_units = units.saturating_sub(head.encode_utf16().count() + MARKER.encode_utf16().count());
+        let head: String = value
+            .chars()
+            .take_while(|character| {
+                let next = character.len_utf16();
+                if used + next > head_units {
+                    false
+                } else {
+                    used += next;
+                    true
+                }
+            })
+            .collect();
+        let tail_units =
+            units.saturating_sub(head.encode_utf16().count() + MARKER.encode_utf16().count());
         format!("{head}{MARKER}{}", tail(value, tail_units))
     }
 
@@ -408,10 +426,15 @@ pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usiz
         if entry_budget < 8 {
             break;
         }
-        let content = tail(
-            content,
-            entry_budget.saturating_sub(role.encode_utf16().count() + 4),
-        );
+        // A task's beginning usually contains its goal and constraints, while its end
+        // often carries acceptance criteria or the newest error. Preserve both for user
+        // turns instead of sending only the tail of a long prompt.
+        let content_budget = entry_budget.saturating_sub(role.encode_utf16().count() + 4);
+        let content = if role == "user" {
+            head_and_tail(content, content_budget)
+        } else {
+            tail(content, content_budget)
+        };
         let entry = format!(
             "{role}: {content}
 "
@@ -428,7 +451,11 @@ pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usiz
 }
 
 pub fn agent_for_mode(code_mode: bool) -> &'static str {
-    if code_mode { "build" } else { "plan" }
+    if code_mode {
+        "build"
+    } else {
+        "plan"
+    }
 }
 
 pub fn idle_timeout_for_agent(agent: &str) -> Duration {
@@ -460,7 +487,10 @@ pub fn event(value: &Value) -> (Option<String>, u64) {
 }
 
 fn generation_error(value: &Value) -> String {
-    let kind = value.pointer("/error/type").and_then(Value::as_str).unwrap_or_default();
+    let kind = value
+        .pointer("/error/type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     match kind {
         "provider.free-limit" | "provider.ratelimit" => {
             "OpenCode odrzucił żądanie: limit dostawcy został wyczerpany (HTTP 429). Wybierz inny model albo połącz w OpenCode dostawcę z własnym dostępem.".into()
@@ -575,7 +605,10 @@ mod tests {
 
     #[test]
     fn build_has_longer_idle_timeout_than_plan() {
-        assert_eq!(idle_timeout_for_agent("build"), Duration::from_secs(30 * 60));
+        assert_eq!(
+            idle_timeout_for_agent("build"),
+            Duration::from_secs(30 * 60)
+        );
         assert_eq!(idle_timeout_for_agent("plan"), Duration::from_secs(5 * 60));
     }
 
@@ -590,6 +623,20 @@ mod tests {
         assert!(prompt.contains("najnowszy problem"));
         assert!(prompt.contains("zasady"));
         assert!(prompt.encode_utf16().count() <= 100);
+    }
+
+    #[test]
+    fn retains_the_goal_and_acceptance_criteria_of_a_long_user_turn() {
+        let turns = vec![(
+            "user".into(),
+            format!(
+                "CEL: napraw logowanie.{}KRYTERIUM: uruchom testy.",
+                "x".repeat(500)
+            ),
+        )];
+        let prompt = bounded_prompt("", &turns, 120);
+        assert!(prompt.contains("CEL: napraw logowanie."));
+        assert!(prompt.contains("KRYTERIUM: uruchom testy."));
     }
 
     #[test]
@@ -615,7 +662,9 @@ mod tests {
 
     #[test]
     fn explains_opencode_free_usage_limit() {
-        let error = generation_error(&serde_json::json!({"type":"error","error":{"type":"provider.free-limit","message":"Free usage limit reached","status":429}}));
+        let error = generation_error(
+            &serde_json::json!({"type":"error","error":{"type":"provider.free-limit","message":"Free usage limit reached","status":429}}),
+        );
         assert!(error.contains("limit dostawcy został wyczerpany"));
         assert!(error.contains("HTTP 429"));
         assert!(error.contains("Wybierz inny model"));

@@ -190,6 +190,10 @@ Zużycie tokenów jest liczone w każdej odpowiedzi: z wartości zgłoszonych pr
 
 Agent dostaje stałą instrukcję: po wykonaniu zadania sprawdza swoją pracę (testy, kompilacja lub inne kroki pasujące do zadania), dokańcza braki i krótko pisze, co sprawdził. Działa to dla zwykłych dostawców, OpenCode, porównania modeli i zespołu agentów. Szczegóły w `RELEASE_NOTES_0.22.0.md`.
 
+## Wersja desktopowa 0.30.0
+
+Przed wysłaniem wiadomości Vane Code usuwa wyłącznie nadmiarowe odstępy, zachowując bloki i fragmenty kodu inline. Pamięć projektu nie powtarza identycznych notatek, a długie polecenie OpenCode zachowuje cel z początku oraz kryteria z końca. Szczegóły w `RELEASE_NOTES_0.30.0.md`.
+
 ## Wersja desktopowa 0.21.0
 
 W widoku „Zespoły agentów” rola ma przycisk edycji. Wczytuje on dane roli do formularza, a „Zapisz rolę” aktualizuje tę rolę zamiast tworzyć nową. Edycję można anulować. Szczegóły w `RELEASE_NOTES_0.21.0.md`.
