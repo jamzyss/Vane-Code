@@ -413,6 +413,10 @@ pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usiz
     selected.reverse();
     format!("{}{}", header, selected.concat())
 }
+
+pub fn agent_for_mode(code_mode: bool) -> &'static str {
+    if code_mode { "build" } else { "plan" }
+}
 pub fn event(value: &Value) -> (Option<String>, u64) {
     let text = if value.get("type").and_then(Value::as_str) == Some("text") {
         value
@@ -453,6 +457,8 @@ pub async fn generate<F>(
     executable: Option<&Path>,
     model: &str,
     prompt: &str,
+    agent: &str,
+    working_directory: Option<&Path>,
     stopped: &mut tokio::sync::watch::Receiver<bool>,
     mut emit: F,
 ) -> Result<(String, u64), String>
@@ -464,12 +470,13 @@ where
     }
     let mut child = Command::new(resolve_executable(executable)?)
         .args([
-            "run", "--format", "json", "--agent", "plan", "--model", model, "--", prompt,
+            "run", "--format", "json", "--agent", agent, "--model", model, "--", prompt,
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
+        .current_dir(working_directory.unwrap_or_else(|| Path::new(".")))
         .spawn()
         .map_err(|_| "Nie można uruchomić OpenCode.".to_owned())?;
     let stdout = child.stdout.take().ok_or("Brak wyjścia OpenCode.")?;
@@ -524,6 +531,12 @@ mod tests {
             .unwrap()
             .contains("claude auth login"));
         assert!(provider_login_command("unsupported").is_err());
+    }
+
+    #[test]
+    fn code_mode_uses_build_while_regular_chat_stays_read_only() {
+        assert_eq!(agent_for_mode(true), "build");
+        assert_eq!(agent_for_mode(false), "plan");
     }
 
     #[test]

@@ -591,6 +591,8 @@ async fn run_comparison_branch(
                 input.opencode_path.as_deref(),
                 &input.model.model_id,
                 &prompt,
+                opencode::agent_for_mode(false),
+                None,
                 &mut stopped,
                 |text| emit(text.to_owned(), false),
             )
@@ -1185,13 +1187,23 @@ async fn send_message(
         })
     });
     let model = model.or(role_choice);
-    let code_context = if include_code_project.unwrap_or(false) {
+    let code_mode = include_code_project.unwrap_or(false);
+    let code_project_root = if code_mode {
         let project_path = {
             let db = state.db.lock().map_err(|error| error.to_string())?;
             storage::get_preference(&db, "code_project_root")?
         };
-        project_path.map(|path| code_project_context(std::path::Path::new(&path))).unwrap_or_default()
-    } else { String::new() };
+        project_path.map(PathBuf::from)
+    } else { None };
+    if code_mode && !code_project_root.as_deref().is_some_and(|path| path.is_dir()) {
+        return Err("W trybie Code wskaż istniejący folder projektu przyciskiem Folder projektu.".into());
+    }
+    let code_context = code_project_root.as_deref()
+        .map(code_project_context)
+        .unwrap_or_default();
+    if code_mode && model.as_ref().is_some_and(|choice| choice.provider_id != "opencode") {
+        return Err("Tryb Code z planowaniem i budowaniem wymaga modelu OpenCode. Wybierz model OpenCode w kompozytorze.".into());
+    }
     if let Some(choice) = model
         .as_ref()
         .filter(|choice| choice.provider_id == "opencode")
@@ -1223,6 +1235,9 @@ async fn send_message(
             }
         }
         if !code_context.is_empty() { context.push_str("\n\n"); context.push_str(&code_context); }
+        if code_mode {
+            context.push_str("\n\nTryb Plan + Build: najpierw przygotuj krótki plan działania, a następnie od razu wykonaj całe zadanie w folderze projektu. Używaj narzędzi Build do edycji plików i uruchamiania poleceń. Nie kończ na samym planie. Po zmianach uruchom odpowiednie testy lub kompilację i popraw znalezione problemy.");
+        }
         context.push_str("\n\n");
         context.push_str(COMPLETION_RULE);
         let turns = history
@@ -1242,7 +1257,7 @@ async fn send_message(
                     done,
                     model_id: Some(choice.model_id.clone()),
                     task_type: Some(task_type.clone()),
-                    reason: Some("OpenCode · tryb planowania".into()),
+                    reason: Some(if code_mode { "OpenCode · Plan + Build" } else { "OpenCode · tryb planowania" }.into()),
                     comparison_id: None,
                 },
             )
@@ -1250,6 +1265,9 @@ async fn send_message(
         };
         delta(String::new(), false)?;
         let (output, tokens) = if endpoint_connected && !installed {
+            if code_mode {
+                return Err("Tryb Build wymaga zainstalowanego CLI OpenCode. Zainstaluj OpenCode lub wskaż jego ścieżkę w ustawieniach.".into());
+            }
             let output = tokio::select! {
                 _ = stopped.changed() => return Ok(()),
                 result = opencode::generate_http(&state.client, &opencode_url, &choice.model_id, &prompt) => result?,
@@ -1261,6 +1279,8 @@ async fn send_message(
                 opencode_path.as_deref(),
                 &choice.model_id,
                 &prompt,
+                opencode::agent_for_mode(code_mode),
+                code_project_root.as_deref(),
                 &mut stopped,
                 |text| delta(text.to_owned(), false),
             )
@@ -1273,7 +1293,7 @@ async fn send_message(
             model_id: Some(choice.model_id.clone()),
             task_type: Some(task_type.clone()),
             created_at: Utc::now().to_rfc3339(),
-            route_reason: Some("OpenCode · tryb planowania".into()),
+            route_reason: Some(if code_mode { "OpenCode · Plan + Build" } else { "OpenCode · tryb planowania" }.into()),
         };
         {
             let db = state.db.lock().map_err(|e| e.to_string())?;

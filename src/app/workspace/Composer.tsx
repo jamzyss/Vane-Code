@@ -9,6 +9,7 @@ const COMMANDS: [string, string][] = [
   ["/pauza", "Zatrzymaj agenta"],
   ["/aktywnosc", "Panel aktywności"],
   ["/panel", "Pokaż lub ukryj listę"],
+  ["/goal", "Plan + Build: zaplanuj, wdroż i sprawdź zadanie"],
 ];
 
 export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onCompare, compareMode,

@@ -221,3 +221,7 @@ Przełącznik „Zezwalaj członkom zespołu na aktualizacje” reaguje na plik 
 ## Wersja desktopowa 0.26.0
 
 Dodano logowanie kontem Grok/SuperGrok przez oficjalny przepływ OpenCode. Po zalogowaniu odśwież wykrywanie i wybierz model OpenCode w selektorze. Klucz xAI API pozostaje osobną metodą. Ustawienia OpenCode udostępniają także logowania ChatGPT, Claude Code i Google AI Ultra.
+
+## Wersja desktopowa 0.27.0
+
+W trybie Code Vane Code uruchamia agenta OpenCode Build, który najpierw planuje, potem wykonuje zmiany w wybranym folderze i sprawdza wynik. /goal <zadanie> przełącza rozmowę na Code i uruchamia ten przebieg. Wymaga folderu projektu oraz modelu OpenCode. Tryb Chat pozostaje tylko do rozmowy i planowania.

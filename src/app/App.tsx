@@ -71,7 +71,7 @@ export function App() {
   const [view, setView] = useState<ViewKey>("chat");
   const [workspaceMode, setWorkspaceMode] = useState<"code" | "chat">("code");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsProvider = "ollama";
+  const [settingsProvider, setSettingsProvider] = useState("ollama");
   const [projectOpen, setProjectOpen] = useState(false);
   const [selfProjectOpen, setSelfProjectOpen] = useState(false);
   const [selfProjectPath, setSelfProjectPath] = useState("");
@@ -388,8 +388,19 @@ export function App() {
   const submit = async (content: string, image = false, target?: ChatSummary) => {
     let chat = target ?? activeChat;
     if (!content.trim() || busy) return;
-    // Komendy: /nowy /wyczysc /pauza /aktywnosc /panel
+    // Komendy: /nowy /wyczysc /pauza /aktywnosc /panel /goal
     const command = content.trim().split(/\s+/)[0].toLowerCase();
+    let codeMode = workspaceMode === "code";
+    let activeCompareMode = compareMode;
+    if (command === "/goal") {
+      const goal = content.trim().slice(command.length).trim();
+      setWorkspaceMode("code");
+      setCompareMode(false);
+      codeMode = true;
+      activeCompareMode = false;
+      if (!goal) { notify("Użycie: /goal <zadanie>. Agent najpierw planuje, potem wdraża i sprawdza zmiany w projekcie."); return; }
+      content = goal;
+    }
     if (command === "/nowy") { void newChat(); notify("Nowy czat"); return; }
     if (command === "/wyczysc") {
       try {
@@ -401,7 +412,27 @@ export function App() {
     if (command === "/pauza") { if (generationChat.current) await stop(); notify("Zatrzymano agenta"); return; }
     if (command === "/aktywnosc") { setPanelOpen((v) => !v); return; }
     if (command === "/panel") { setSidebarOpen((v) => !v); return; }
-    if (compareMode && (!selectedModel || !compareModel)) { await openModelPicker("primary"); return; }
+    if (activeCompareMode && (!selectedModel || !compareModel)) { await openModelPicker("primary"); return; }
+    let requestModel = selectedModel;
+    if (codeMode && !image && !activeCompareMode) {
+      if (!selfProjectPath) {
+        setSelfProjectOpen(true);
+        setDraftPrompt(content);
+        notify("Wskaż folder projektu, aby agent mógł wykonać zadanie w trybie Build.");
+        return;
+      }
+      if (requestModel?.providerId !== "opencode") {
+        requestModel = models.find((model) => model.providerId === "opencode") ?? null;
+        if (!requestModel) {
+          setSettingsProvider("opencode");
+          setSettingsOpen(true);
+          setDraftPrompt(content);
+          notify("Tryb Code wymaga połączonego modelu OpenCode. Połącz konto lub klucz i odśwież wykrywanie.");
+          return;
+        }
+        setSelectedModel(requestModel);
+      }
+    }
     if (!chats.some((item) => item.id === chat.id)) {
       try {
         const space = await currentChatSpace();
@@ -439,10 +470,10 @@ export function App() {
         const result = await generateImage(chatId, content);
         if (result) setMessages((current) => [...current, result]);
         else notify("Generowanie obrazu zatrzymane.");
-      } else if (compareMode && selectedModel && compareModel) {
+      } else if (activeCompareMode && selectedModel && compareModel) {
         await compareMessage(chatId, content, [selectedModel, compareModel], applyDelta);
       } else {
-        await sendMessage(chatId, content, applyDelta, selectedModel ?? undefined, activeRole?.id, mcpIds, true, workspaceMode === "code");
+        await sendMessage(chatId, content, applyDelta, requestModel ?? undefined, activeRole?.id, mcpIds, true, codeMode);
       }
     } catch (error) {
       const message = errorMessage(error, "Nie udało się wysłać wiadomości.");
@@ -581,7 +612,7 @@ export function App() {
                     <div className="hero-main">
                       <img className="hero-logo" src={vaneIcon} alt="" />
                       <h1>Co dziś budujemy?</h1>
-                      <p>{workspaceMode === "code" ? "Opisz zadanie, a agent rozpisze je na kroki." : "Rozmawiaj o pomyśle, zanim powstanie kod."}</p>
+                      <p>{workspaceMode === "code" ? "Agent najpierw planuje, potem wdraża i sprawdza zmiany w projekcie." : "Rozmawiaj o pomyśle, zanim powstanie kod."}</p>
                     </div>
                     <div className="hero-side">
                       <span className="flame" ref={flameRef} aria-label={profileStats ? `Seria dni: ${profileStats.currentStreak}` : "Seria dni niedostępna"}>

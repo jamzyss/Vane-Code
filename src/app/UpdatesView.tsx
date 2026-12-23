@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.27.0", [
+    "Tryb Code uruchamia agenta OpenCode Build: najpierw planuje, potem wdraża zmiany w wybranym folderze projektu i sprawdza wynik.",
+    "Komenda /goal <zadanie> przełącza na Code i wykonuje cel w trybie Plan + Build. Zwykły Chat nadal używa agenta tylko do planowania.",
+  ]],
   ["0.26.0", [
     "Dodano logowanie kontem Grok / SuperGrok przez oficjalny przepływ OpenCode.",
     "Po zalogowaniu odśwież wykrywanie, aby dodać dostępne modele Grok do selektora i routera.",
