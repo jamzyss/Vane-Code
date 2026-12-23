@@ -9,6 +9,7 @@ artifacts/
 tools/storage-check/target/
 
 release-artifacts/
+src-tauri/.updater-key/
 __pycache__/
 
 *.bak

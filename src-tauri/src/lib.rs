@@ -6,6 +6,7 @@ mod profile;
 mod providers;
 mod router;
 mod storage;
+mod updates;
 
 use crate::{
     domain::{ChatDelta, ChatSummary, Message, ModelOption, ProviderStatus},
@@ -31,10 +32,16 @@ struct AppState {
     generations: generations::Generations,
     opencode_path: Mutex<Option<PathBuf>>,
     opencode_url: Mutex<String>,
+    updates: updates::UpdateManager,
 }
 
 impl AppState {
-    fn new(db: Connection, ranking_path: PathBuf, ollama_url: String) -> Self {
+    fn new(
+        db: Connection,
+        ranking_path: PathBuf,
+        ollama_url: String,
+        updates: updates::UpdateManager,
+    ) -> Self {
         Self {
             db: Mutex::new(db),
             ranking_path,
@@ -43,6 +50,7 @@ impl AppState {
             generations: generations::Generations::default(),
             opencode_path: Mutex::new(None),
             opencode_url: Mutex::new("http://127.0.0.1:4096".into()),
+            updates,
         }
     }
 
@@ -1800,22 +1808,37 @@ fn get_update_preferences(
 }
 
 #[tauri::command]
+fn get_update_status(state: State<'_, AppState>) -> updates::UpdateStatus {
+    state.updates.snapshot()
+}
+
+#[tauri::command]
 fn save_update_preferences(
     preferences: profile::UpdatePreferences,
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    profile::save(&db, "update_preferences", &preferences)
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        profile::save(&db, "update_preferences", &preferences)?;
+    }
+    state.updates.set_prefs(&app, preferences);
+    Ok(())
 }
 
 #[tauri::command]
-fn check_for_updates() -> Result<String, String> {
-    Err("Sprawdzanie aktualizacji nie jest skonfigurowane w tym wydaniu.".into())
+async fn check_for_updates(app: tauri::AppHandle) -> Result<updates::UpdateStatus, String> {
+    updates::manual_check(&app).await
 }
 
 #[tauri::command]
-fn install_update_when_idle() -> Result<(), String> {
-    Err("Brak pobranej aktualizacji do zainstalowania.".into())
+async fn install_update_when_idle(app: tauri::AppHandle) -> Result<updates::UpdateStatus, String> {
+    updates::install_now(&app).await
+}
+
+#[tauri::command]
+fn app_idle(state: State<'_, AppState>) {
+    state.updates.wake();
 }
 
 #[tauri::command]
@@ -1965,6 +1988,7 @@ fn list_thread_metadata(state: State<'_, AppState>) -> Result<Vec<ThreadMetadata
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&app_data)?;
@@ -1994,7 +2018,15 @@ pub fn run() {
             let opencode_url = storage::get_preference(&database, "opencode_url")
                 .map_err(std::io::Error::other)?
                 .unwrap_or_else(|| "http://127.0.0.1:4096".into());
-            let state = AppState::new(database, ranking_path, ollama_url);
+            let update_prefs = profile::load::<profile::UpdatePreferences>(&database, "update_preferences")
+                .unwrap_or_default();
+            let current_version = app.package_info().version.to_string();
+            let state = AppState::new(
+                database,
+                ranking_path,
+                ollama_url,
+                updates::UpdateManager::new(update_prefs, &current_version),
+            );
             if let Ok(mut configured_url) = state.opencode_url.lock() {
                 *configured_url = opencode_url;
             }
@@ -2007,6 +2039,7 @@ pub fn run() {
                 .into());
             }
             app.manage(state);
+            updates::spawn_background(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2068,8 +2101,10 @@ pub fn run() {
             update_profile,
             get_update_preferences,
             save_update_preferences,
+            get_update_status,
             check_for_updates,
             install_update_when_idle,
+            app_idle,
             list_mcp_servers,
             save_mcp_server,
             delete_mcp_server,

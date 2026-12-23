@@ -1,10 +1,15 @@
 import packageInfo from "../../package.json";
 import { useEffect, useState } from "react";
 import { getProviders, isNative, listModels, runRouterReview } from "../lib/bridge";
-import { checkForUpdates, getUpdatePreferences, installUpdateWhenIdle, saveUpdatePreferences, type UpdatePreferences } from "../lib/localSettings";
+import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWhenIdle, onUpdateStatus, saveUpdatePreferences, type UpdatePreferences, type UpdateStatus } from "../lib/localSettings";
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.17.0", [
+    "Sprawdzanie aktualizacji korzysta z kanału wydań GitHub. Kanał Stabilny czyta najnowsze wydanie, a kanał Wczesny dostęp wydanie z tagiem early-access.",
+    "Przełączniki działają w tle: automatyczne pobieranie, instalacja po zakończeniu pracy agentów i prośby członków zespołu o aktualizację na bezczynnym komputerze.",
+    "Aplikacja sprawdza podpis aktualizacji, pokazuje postęp pobierania i uruchamia się ponownie po instalacji.",
+  ]],
   ["0.16.0", [
     "Zużycie tokenów liczy się w każdej odpowiedzi: najpierw wartości zgłoszone przez dostawcę, a gdy ich brak, szacunek z długości tekstu.",
     "Podgląd Vite zapisuje lokalnie tokeny, wiadomości i żądania, więc statystyki profilu, wykres aktywności i cel dnia liczą się także bez Tauri.",
@@ -23,14 +28,36 @@ const WHATS_NEW: [string, string[]][] = [
   ]],
 ];
 
+function describeStatus(status: UpdateStatus | null): string {
+  if (!status) return "";
+  switch (status.state) {
+    case "checking": return "Sprawdzam kanał wydań…";
+    case "upToDate": return status.message || "Masz najnowszą wersję.";
+    case "available": return status.message || `Dostępna wersja ${status.availableVersion ?? ""}.`;
+    case "downloading": return status.message || `Pobieranie wersji ${status.availableVersion ?? ""}…`;
+    case "ready": return status.message || `Wersja ${status.availableVersion ?? ""} jest gotowa do instalacji.`;
+    case "installing": return status.message || "Instalowanie aktualizacji…";
+    case "error": return status.message || "Nie udało się sprawdzić aktualizacji.";
+    default: return "";
+  }
+}
+
 export function UpdatesView({ busy, onDiagnose }: { busy: boolean; onDiagnose: (prompt: string) => void }) {
   const [prefs, setPrefs] = useState<UpdatePreferences | null>(null);
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [notice, setNotice] = useState("");
   const [notes, setNotes] = useState(false);
   const [working, setWorking] = useState(false);
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagnostics, setDiagnostics] = useState("");
-  useEffect(() => { getUpdatePreferences().then(setPrefs).catch((e) => setNotice(String(e))); }, []);
+  useEffect(() => {
+    getUpdatePreferences().then(setPrefs).catch((e) => setNotice(String(e)));
+    getUpdateStatus().then(setStatus).catch(() => {});
+    return onUpdateStatus(setStatus);
+  }, []);
+  const phase = status?.state ?? "idle";
+  const inFlight = phase === "checking" || phase === "downloading" || phase === "installing";
+  const channel = prefs?.earlyAccess ? "early" : (status?.channel ?? "stable");
   const change = async (key: keyof UpdatePreferences, value: boolean) => {
     if (!prefs) return;
     const next = { ...prefs, [key]: value }; setWorking(true);
@@ -57,11 +84,14 @@ export function UpdatesView({ busy, onDiagnose }: { busy: boolean; onDiagnose: (
   };
   const check = async () => {
     setWorking(true); setNotice("");
-    try { setNotice(await checkForUpdates()); } catch (e) { setNotice(String(e)); } finally { setWorking(false); }
+    try { setStatus(await checkForUpdates()); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); } finally { setWorking(false); }
   };
   const install = async () => {
-    try { await installUpdateWhenIdle(); setNotice("Zaplanowano instalację."); } catch (e) { setNotice(String(e)); }
+    setWorking(true); setNotice("");
+    try { setStatus(await installUpdateWhenIdle()); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); } finally { setWorking(false); }
   };
+  const statusText = describeStatus(status);
+  const installLabel = phase === "downloading" ? "Pobieranie…" : phase === "installing" ? "Instalowanie…" : phase === "ready" ? "Zainstaluj i uruchom ponownie" : "Zainstaluj, gdy bezczynny";
   const toggle = (key: keyof UpdatePreferences, title: string, description: string, badge?: string) =>
     <div className="upd-row"><div><h3>{title} {badge && <span className="upd-badge">{badge}</span>}</h3><p>{description}</p></div>
       <button className="tgl" role="switch" aria-label={title} aria-checked={prefs?.[key] ?? false} disabled={!prefs || working} onClick={() => void change(key, !prefs?.[key])}><i /></button></div>;
@@ -84,16 +114,17 @@ export function UpdatesView({ busy, onDiagnose }: { busy: boolean; onDiagnose: (
         <button className="btn" disabled={diagnosing || busy} onClick={() => void diagnose()}>{diagnosing ? "Sprawdzam…" : "Sprawdź aplikację"}</button></div>
       {diagnostics && <div className="upd-row upd-report"><pre>{diagnostics}</pre>
         <button className="btn" disabled={busy} onClick={() => onDiagnose(`Zdiagnozuj Vane Code na podstawie poniższego raportu. Wyjaśnij konkretne problemy, oddziel potwierdzone usterki od brakujących usług i zaproponuj bezpieczne zmiany wraz ze sposobem ich sprawdzenia. Nie wykonuj i nie sugeruj automatycznego zapisywania kodu.\n\n${diagnostics}`)}>Poproś o analizę</button></div>}
-      <div className="upd-row"><div><h3>Wersja {packageInfo.version}</h3><p>Aktualizacje pochodzą z kanału {prefs?.earlyAccess ? "Wczesny dostęp" : "Stabilny"}.</p></div>
-        <button className="btn" onClick={() => void check()} disabled={working} title="Sprawdza kanał aktualizacji, gdy zostanie skonfigurowany">Sprawdź aktualizacje</button></div>
-      {toggle("earlyAccess", "Wczesny dostęp", "Vane Code otrzymuje każde wydanie w trakcie wdrażania, przed większością komputerów.", "Może być niestabilny")}
+      <div className="upd-row"><div><h3>Wersja {packageInfo.version}</h3>
+        <p>Kanał: {channel === "early" ? "Wczesny dostęp" : "Stabilny"}. {statusText || "Sprawdź dostępność nowej wersji."}</p></div>
+        <button className="btn" onClick={() => void check()} disabled={working || busy || inFlight} title="Sprawdza kanał wydań GitHub">{phase === "checking" ? "Sprawdzam…" : "Sprawdź aktualizacje"}</button></div>
+      {toggle("earlyAccess", "Wczesny dostęp", "Vane Code otrzymuje każde wydanie w trakcie wdrażania, przed większością komputerów. Kanał czyta wydanie z tagiem early-access.", "Może być niestabilny")}
       <div className="upd-row"><div><h3>Uruchom ponownie Vane Code</h3><p>Instalacja w tle, gdy żaden agent nie pracuje.</p></div>
-        <button className="btn" disabled={busy} title="Brak skonfigurowanego kanału ani pobranej aktualizacji" onClick={() => void install()}>Zainstaluj, gdy bezczynny</button></div>
-      {toggle("autoDownload", "Automatycznie pobieraj aktualizacje", "Pobieraj nowe wersje, gdy staną się dostępne.")}
+        <button className="btn" disabled={busy || working || inFlight} title={status?.state === "error" ? status.message : "Pobiera i instaluje najnowszą wersję z wybranego kanału"} onClick={() => void install()}>{installLabel}</button></div>
+      {toggle("autoDownload", "Automatycznie pobieraj aktualizacje", "Pobieraj nowe wersje, gdy staną się dostępne na wybranym kanale.")}
       {toggle("autoInstall", "Instaluj aktualizacje automatycznie", "Aplikacja uruchamia się ponownie z pobraną aktualizacją, gdy agenci są bezczynni.")}
-      {toggle("teamUpdates", "Zezwalaj członkom zespołu na aktualizacje", "Zalogowani członkowie zespołu mogą poprosić o aktualizację, gdy ten komputer jest bezczynny.")}
+      {toggle("teamUpdates", "Zezwalaj członkom zespołu na aktualizacje", "Prośba z pliku team-update-request (skrypt scripts/request-team-update.ps1) uruchamia aktualizację, gdy ten komputer jest bezczynny.")}
     </section>
-    <p className="upd-note">Preferencje są zapisane lokalnie. Kanał aktualizacji i instalacja w tle nie są jeszcze skonfigurowane.</p>
+    <p className="upd-note">Preferencje zapisują się lokalnie i sterują pracą w tle. Sprawdzanie i instalacja aktualizacji działają w aplikacji desktopowej i wymagają opublikowanego kanału wydań.</p>
     {notice && <p role="status">{notice}</p>}
   </>;
 }

@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface LocalProfile { name: string; initials: string; color: string }
 export interface UsageDay { date: string; tokens: number; messages: number }
@@ -8,6 +9,12 @@ export interface ProfileStats {
   longestStreak: number; longestStart: string | null; longestEnd: string | null;
 }
 export interface UpdatePreferences { earlyAccess: boolean; autoDownload: boolean; autoInstall: boolean; teamUpdates: boolean }
+export type UpdatePhase = "idle" | "checking" | "upToDate" | "available" | "downloading" | "ready" | "installing" | "error";
+export interface UpdateStatus {
+  channel: "stable" | "early"; state: UpdatePhase; currentVersion: string;
+  availableVersion: string | null; notes: string | null; progress: number | null; total: number | null;
+  message: string; checkedAt: string | null;
+}
 const defaultProfile: LocalProfile = { name: "Profil lokalny", initials: "VC", color: "#174680" };
 const defaultUpdates: UpdatePreferences = { earlyAccess: false, autoDownload: true, autoInstall: false, teamUpdates: false };
 const native = isTauri();
@@ -68,5 +75,16 @@ export async function saveUpdatePreferences(preferences: UpdatePreferences): Pro
   if (native) return invoke("save_update_preferences", { preferences });
   write("sr.updates", preferences);
 }
-export const checkForUpdates = (): Promise<string> => native ? invoke("check_for_updates") : Promise.reject(new Error("Sprawdzanie aktualizacji nie jest dostępne w podglądzie."));
-export const installUpdateWhenIdle = (): Promise<void> => native ? invoke("install_update_when_idle") : Promise.reject(new Error("Brak pobranej aktualizacji."));
+export const getUpdateStatus = (): Promise<UpdateStatus> => native ? invoke("get_update_status") : Promise.resolve({ channel: "stable", state: "idle", currentVersion: "", availableVersion: null, notes: null, progress: null, total: null, message: "", checkedAt: null });
+export const checkForUpdates = (): Promise<UpdateStatus> => native ? invoke("check_for_updates") : Promise.reject(new Error("Sprawdzanie aktualizacji działa w aplikacji desktopowej."));
+export const installUpdateWhenIdle = (): Promise<UpdateStatus> => native ? invoke("install_update_when_idle") : Promise.reject(new Error("Instalacja aktualizacji działa w aplikacji desktopowej."));
+export const appIdle = (): Promise<void> => native ? invoke("app_idle") : Promise.resolve();
+export function onUpdateStatus(callback: (status: UpdateStatus) => void): () => void {
+  if (!native) return () => {};
+  let disposed = false;
+  let unlisten: (() => void) | undefined;
+  void listen<UpdateStatus>("updates:status", (event) => callback(event.payload))
+    .then((stop) => { if (disposed) stop(); else unlisten = stop; })
+    .catch(() => {});
+  return () => { disposed = true; unlisten?.(); };
+}

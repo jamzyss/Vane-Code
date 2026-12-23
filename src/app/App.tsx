@@ -13,7 +13,7 @@ import { McpView } from "./McpView";
 import { ReviewView } from "./ReviewView";
 import { ProfileView } from "./ProfileView";
 import { UpdatesView } from "./UpdatesView";
-import { getProfile, getProfileStats, getActivityHeatmap, updateProfile, type LocalProfile, type ProfileStats, type UsageDay } from "../lib/localSettings";
+import { getProfile, getProfileStats, getActivityHeatmap, updateProfile, appIdle, type LocalProfile, type ProfileStats, type UsageDay } from "../lib/localSettings";
 import { conversationMarkdown } from "../lib/conversationMarkdown";
 import { readUiPreferences, writeUiPreferences } from "../lib/preferences";
 import {
@@ -178,6 +178,7 @@ export function App() {
 
   const [activeRole, setActiveRole] = useState<AgentRole | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!busy) void appIdle().catch(() => {}); }, [busy]);
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [canStop, setCanStop] = useState(false);
   const generationChat = useRef<string | null>(null);

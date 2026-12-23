@@ -131,7 +131,7 @@ Szablony zespołów można kopiować i importować w widoku „Zespoły”. Impo
 
 Profil i ustawienia aktualizacji są dostępne z ustawień oraz z paska bocznego. Statystyki są zapisywane w lokalnej bazie SQLite od momentu wdrożenia tej funkcji. Licznik wiadomości obejmuje odpowiedzi modeli, w tym odpowiedzi porównawcze i obrazy. Tokeny obejmują wartości zgłoszone przez dostawców, a gdy dostawca ich nie poda (na przykład OpenCode przez HTTP, porównania lub obrazy), szacunek: jeden token na cztery znaki promptu i odpowiedzi. W podglądzie Vite tokeny, wiadomości i żądania są zapisywane lokalnie w przeglądarce. Dni są liczone według lokalnego kalendarza. KPI obejmują ostatnie 365 dni, a mapa pokazuje 52 tygodnie kalendarzowe z bieżącym tygodniem. Kopiowanie karty wymaga działania użytkownika i obsługi schowka przez system.
 
-Widok aktualizacji zapisuje preferencje lokalnie. Sprawdzanie i instalacja aktualizacji nie są podłączone do kanału wydań w tym wydaniu. Przełączniki nie uruchamiają pobierania ani instalacji w tle. Aplikacja nie wysyła statystyk profilu.
+Widok aktualizacji zapisuje preferencje lokalnie i steruje sprawdzaniem, pobieraniem oraz instalacją aktualizacji z kanału wydań GitHub. Aplikacja nie wysyła statystyk profilu.
 
 ## Budowanie pakietów
 
@@ -185,3 +185,15 @@ Interfejs przestrzega przepisu Vane Code: tokeny, DM Sans i Geist Mono, górna b
 ## Wersja desktopowa 0.16.0
 
 Zużycie tokenów jest liczone w każdej odpowiedzi: z wartości zgłoszonych przez dostawcę albo z szacunku (jeden token na cztery znaki promptu i odpowiedzi), gdy dostawca ich nie podaje. Obejmuje to OpenCode, porównania modeli i generowanie obrazów. Podgląd Vite zapisuje tokeny, wiadomości i żądania w `localStorage`, więc profil, wykres aktywności i cel dnia liczą się także bez Tauri. Szczegóły w `RELEASE_NOTES_0.16.0.md`.
+
+## Wersja desktopowa 0.17.0
+
+Sprawdzanie i instalacja aktualizacji korzystają z kanału wydań GitHub. Kanał Stabilny czyta najnowsze wydanie, a Wczesny dostęp wydanie z tagiem `early-access`. Przełączniki w widoku aktualizacji działają w tle: pobierają nowe wersje, instalują je po zakończeniu pracy agentów i honorują prośby zespołu z pliku `team-update-request`. Konfiguracja kanału i sekrety są opisane w `RELEASE_NOTES_0.17.0.md`.
+
+## Aktualizacje i kanał wydań
+
+Kanał Stabilny: `https://github.com/jamzyss/Vane-Code/releases/latest/download/latest.json`. Kanał Wczesny dostęp: `https://github.com/jamzyss/Vane-Code/releases/download/early-access/latest.json`. Aplikacja pobiera tylko pakiety podpisane kluczem publicznym z `src-tauri/tauri.conf.json`.
+
+Aby opublikować kanał, dodaj w repozytorium GitHub sekret `TAURI_SIGNING_PRIVATE_KEY` z zawartością pliku `src-tauri/.updater-key/updater.key` oraz opcjonalnie `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, gdy klucz ma hasło. Ustaw repozytorium jako publiczne, bo aktualizacje pobierają plik `latest.json` bez logowania. Workflow `.github/workflows/publish-update.yml` buduje i podpisuje pakiety po wypchnięciu taga `v<wersja>` (kanał Stabilny) albo po ręcznym uruchomieniu z kanałem `early` (wydanie wstępne z tagiem `early-access`).
+
+Przełącznik „Zezwalaj członkom zespołu na aktualizacje” reaguje na plik `team-update-request` w katalogu `%APPDATA%\dev.smartrouter.desktop`. Skrypt `./scripts/request-team-update.ps1` zapisuje taką prośbę, a aplikacja instaluje aktualizację, gdy jest bezczynna.

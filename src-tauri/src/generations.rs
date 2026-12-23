@@ -22,6 +22,10 @@ impl Generations {
         Ok((Generation { chat_id: chat_id.to_owned(), registry: self }, receiver))
     }
 
+    pub fn is_active(&self) -> bool {
+        self.active.lock().map(|active| !active.is_empty()).unwrap_or(true)
+    }
+
     pub fn stop(&self, chat_id: &str) -> Result<(), String> {
         let active = self.active.lock().map_err(|error| error.to_string())?;
         if let Some(sender) = active.get(chat_id) { let _ = sender.send(true); }
