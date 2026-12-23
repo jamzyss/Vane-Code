@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.21.0", [
+    "Przycisk „Zapisz rolę” w widoku zespołów aktualizuje rolę wybraną do edycji zamiast tworzyć nową.",
+    "Każda rola ma przycisk edycji, który wczytuje jej dane do formularza. Edycję można anulować.",
+  ]],
   ["0.20.0", [
     "Naprawiono budowanie wersji dla Linuksa: logowanie dostawcy w terminalu przekazuje polecenie jako referencję.",
     "Usunięto ostrzeżenie kompilatora o nieosiągalnym kodzie w instalacji aktualizacji na macOS i Linuksie.",

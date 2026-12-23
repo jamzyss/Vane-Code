@@ -984,33 +984,47 @@ function TeamsView({ roles, onSave, onDelete, onUse, onRun, busy, onImportedRole
   onImportedRoles: (roles: AgentRole[]) => void; roles: AgentRole[]; onSave: (role: AgentRole) => Promise<void>;
   onDelete: (id: string) => Promise<void>; onUse: (role: AgentRole) => void; onRun: (task: string, team: AgentRole[]) => void; busy: boolean;
 }) {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [instruction, setInstruction] = useState("");
   const [model, setModel] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
   const [error, setError] = useState("");
   useEffect(() => { void listModels().then(setModels).catch(() => setModels([])); }, []);
+  const resetForm = () => { setEditingId(null); setName(""); setInstruction(""); setModel(""); setError(""); };
+  const edit = (role: AgentRole) => {
+    setEditingId(role.id); setName(role.name); setInstruction(role.instruction);
+    setModel(role.providerId && role.modelId ? `${role.providerId}:${role.modelId}` : "");
+    setError("");
+  };
   const save = async () => {
     const selected = models.find((item) => `${item.providerId}:${item.modelId}` === model);
     try {
-      await onSave({ id: crypto.randomUUID(), name: name.trim(), instruction: instruction.trim(), providerId: selected?.providerId, modelId: selected?.modelId });
-      setName(""); setInstruction(""); setModel(""); setError("");
+      await onSave({ id: editingId ?? crypto.randomUUID(), name: name.trim(), instruction: instruction.trim(), providerId: selected?.providerId, modelId: selected?.modelId });
+      resetForm();
     } catch { setError("Nie udało się zapisać roli."); }
+  };
+  const remove = async (id: string) => {
+    await onDelete(id);
+    if (editingId === id) resetForm();
   };
   return <div className="secondary-view memory-view">
     <div className="secondary-heading"><span className="secondary-icon"><Icon n="bot" /></span><div><span className="eyebrow">ROLE I MODELE</span><h2>Zespoły agentów</h2><p>Twórz role z własnymi instrukcjami i uruchamiaj je w kolejności.</p></div></div>
     <TeamRunner roles={roles} busy={busy} onRun={onRun} onImportedRoles={onImportedRoles} />
     <div className="memory-editor">
+      {editingId && <small>Edytujesz istniejącą rolę. Zapisz zmiany albo anuluj.</small>}
       <input className="text-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nazwa roli, np. Projektant" />
       <textarea value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Instrukcja dla roli…" />
       <select className="text-input" value={model} onChange={(event) => setModel(event.target.value)}><option value="">Model dobierany automatycznie</option>{models.map((item) => <option key={`${item.providerId}:${item.modelId}`} value={`${item.providerId}:${item.modelId}`}>{item.modelId} · {item.providerId}</option>)}</select>
-      <button className="secondary-cta" disabled={!name.trim() || !instruction.trim()} onClick={() => void save()}><Icon n="plus" />Zapisz rolę</button>
+      <button className="secondary-cta" disabled={!name.trim() || !instruction.trim()} onClick={() => void save()}><Icon n={editingId ? "edit" : "plus"} />Zapisz rolę</button>
+      {editingId && <button className="tool-pill" onClick={resetForm}>Anuluj</button>}
       {error && <small>{error}</small>}
     </div>
     <div className="notes-list">{roles.map((role) => <article className="note-card role-card" key={role.id}>
       <div><b>{role.name}</b><p>{role.instruction}</p><small>{role.modelId ?? "Auto"}</small></div>
       <button className="secondary-cta" onClick={() => onUse(role)}>Użyj</button>
-      <button className="icon-button" title="Usuń rolę" aria-label="Usuń rolę" onClick={() => void onDelete(role.id)}><Icon n="x" /></button>
+      <button className="icon-button" title="Edytuj rolę" aria-label="Edytuj rolę" onClick={() => edit(role)}><Icon n="edit" /></button>
+      <button className="icon-button" title="Usuń rolę" aria-label="Usuń rolę" onClick={() => void remove(role.id)}><Icon n="x" /></button>
     </article>)}</div>
   </div>;
 }
