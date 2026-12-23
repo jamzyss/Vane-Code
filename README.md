@@ -186,6 +186,10 @@ Interfejs przestrzega przepisu Vane Code: tokeny, DM Sans i Geist Mono, górna b
 
 Zużycie tokenów jest liczone w każdej odpowiedzi: z wartości zgłoszonych przez dostawcę albo z szacunku (jeden token na cztery znaki promptu i odpowiedzi), gdy dostawca ich nie podaje. Obejmuje to OpenCode, porównania modeli i generowanie obrazów. Podgląd Vite zapisuje tokeny, wiadomości i żądania w `localStorage`, więc profil, wykres aktywności i cel dnia liczą się także bez Tauri. Szczegóły w `RELEASE_NOTES_0.16.0.md`.
 
+## Wersja desktopowa 0.22.0
+
+Agent dostaje stałą instrukcję: po wykonaniu zadania sprawdza swoją pracę (testy, kompilacja lub inne kroki pasujące do zadania), dokańcza braki i krótko pisze, co sprawdził. Działa to dla zwykłych dostawców, OpenCode, porównania modeli i zespołu agentów. Szczegóły w `RELEASE_NOTES_0.22.0.md`.
+
 ## Wersja desktopowa 0.21.0
 
 W widoku „Zespoły agentów” rola ma przycisk edycji. Wczytuje on dane roli do formularza, a „Zapisz rolę” aktualizuje tę rolę zamiast tworzyć nową. Edycję można anulować. Szczegóły w `RELEASE_NOTES_0.21.0.md`.

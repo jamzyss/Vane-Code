@@ -5,6 +5,9 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.22.0", [
+    "Agent po wykonaniu zadania sprawdza swoją pracę: uruchamia testy lub kompilację i dokańcza to, co jest niepełne albo nie działa.",
+  ]],
   ["0.21.0", [
     "Przycisk „Zapisz rolę” w widoku zespołów aktualizuje rolę wybraną do edycji zamiast tworzyć nową.",
     "Każda rola ma przycisk edycji, który wczytuje jej dane do formularza. Edycję można anulować.",

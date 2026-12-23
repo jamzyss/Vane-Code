@@ -23,6 +23,7 @@ use tauri::{Emitter, Manager, State};
 use uuid::Uuid;
 
 const SERVICE_NAME: &str = "dev.smartrouter.desktop";
+const COMPLETION_RULE: &str = "Po wykonaniu zadania sprawdź swoją pracę: uruchom dostępne testy, kompilację albo inne kroki weryfikacji pasujące do zadania. Jeśli coś jest niedokończone, niepełne lub nie działa, dokończ to przed wysłaniem odpowiedzi. W odpowiedzi krótko napisz, co sprawdziłeś i co poprawiłeś.";
 
 struct AppState {
     db: Mutex<Connection>,
@@ -763,6 +764,7 @@ async fn compare_message(
             },
         );
     }
+    messages.insert(0, ChatMessage { role: "system".to_owned(), content: COMPLETION_RULE.to_owned() });
     let url = state
         .ollama_url
         .lock()
@@ -1221,6 +1223,8 @@ async fn send_message(
             }
         }
         if !code_context.is_empty() { context.push_str("\n\n"); context.push_str(&code_context); }
+        context.push_str("\n\n");
+        context.push_str(COMPLETION_RULE);
         let turns = history
             .into_iter()
             .filter(|message| !domain::is_generated_image(&message.content))
@@ -1495,6 +1499,7 @@ async fn send_message(
             },
         );
     }
+    messages.insert(0, ChatMessage { role: "system".to_owned(), content: COMPLETION_RULE.to_owned() });
     if !code_context.is_empty() {
         messages.insert(0, ChatMessage { role: "system".to_owned(), content: code_context });
     }
