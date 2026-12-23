@@ -292,8 +292,9 @@ pub fn provider_login_command(provider_id: &str) -> Result<&'static str, String>
     match provider_id {
         "openai" => Ok("opencode auth login openai"),
         "google" => Ok("opencode auth login google"),
+        "xai" => Ok("opencode auth login xai"),
         "anthropic" => Ok("claude auth login && opencode auth login claude-agent"),
-        _ => Err("Wybierz OpenAI, Claude lub Gemini.".into()),
+        _ => Err("Wybierz OpenAI, Claude, Gemini lub xAI/Grok.".into()),
     }
 }
 
@@ -514,6 +515,10 @@ mod tests {
         assert_eq!(
             provider_login_command("google").unwrap(),
             "opencode auth login google"
+        );
+        assert_eq!(
+            provider_login_command("xai").unwrap(),
+            "opencode auth login xai"
         );
         assert!(provider_login_command("anthropic")
             .unwrap()

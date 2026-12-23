@@ -1,6 +1,6 @@
 [package]
 name = "vane-code"
-version = "0.25.0"
+version = "0.26.0"
 description = "Vane Code local AI model router"
 authors = ["Vane Code"]
 edition = "2021"

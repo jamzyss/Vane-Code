@@ -699,7 +699,8 @@ export function App() {
       </div>}
 
       {settingsOpen && <SettingsDialog initialProvider={settingsProvider} onLoginProvider={async (providerId) => {
-        try { await beginProviderLogin(providerId); notify(`Otworzono logowanie do ${providerId === "openai" ? "ChatGPT" : providerId === "anthropic" ? "Claude" : "Gemini"}. Połącz konto w nowym terminalu, wróć tutaj i wybierz „Odśwież wykrywanie”.`); }
+        const providerName = { openai: "ChatGPT", anthropic: "Claude", google: "Google AI Ultra", xai: "Grok / SuperGrok" }[providerId];
+        try { await beginProviderLogin(providerId); notify(`Otworzono logowanie do ${providerName}. Połącz konto w nowym terminalu, wróć tutaj i wybierz „Odśwież wykrywanie”.`); }
         catch (error) { notify(error instanceof Error ? error.message : "Nie udało się otworzyć logowania."); }
       }} onOpenCodeModels={async () => {
         try {
@@ -1066,7 +1067,7 @@ function ModelPicker({ models, target, current, exclude, onPick, onClose, onSett
 }
 
 function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, onNavigate, providers, onClose, onRefresh, onNotice }: {
-  initialProvider: string; onOpenCodeModels: () => void; onLoginProvider: (providerId: "openai" | "anthropic" | "google") => void;
+  initialProvider: string; onOpenCodeModels: () => void; onLoginProvider: (providerId: "openai" | "anthropic" | "google" | "xai") => void;
   onNavigate: (target: "profile" | "updates") => void; providers: ProviderStatus[]; onClose: () => void; onRefresh: () => void; onNotice: (text: string) => void;
 }) {
   const [selected, setSelected] = useState(initialProvider);
@@ -1122,8 +1123,9 @@ function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, on
               <button onClick={() => onLoginProvider("openai")}>Zaloguj konto ChatGPT</button>
               <button onClick={() => onLoginProvider("anthropic")}>Zaloguj konto Claude</button>
               <button onClick={() => onLoginProvider("google")}>Zaloguj Google AI Ultra</button>
+              <button onClick={() => onLoginProvider("xai")}>Zaloguj konto Grok / SuperGrok</button>
             </div>
-            <p className="field-help">Połączone konta i tokeny przechowuje OpenCode na tym komputerze. Logowanie ChatGPT wymaga obsługiwanego planu. Logowanie Gemini AI Ultra działa pilotażowo i podlega warunkom Google AI Ultra. Konto Claude wymaga zainstalowanego Claude Code.</p>
+            <p className="field-help">Logowanie odbywa się w OpenCode i tokeny pozostają lokalnie. Możesz użyć konta ChatGPT, Claude Code, Google AI Ultra lub Grok/SuperGrok. Dostęp zależy od planu konta i tego, czy dana opcja jest aktywna w Twojej wersji OpenCode. Klucze API są osobną metodą połączenia.</p>
             <div className="local-actions"><button className="save-provider" disabled={!selectedProvider?.connected} onClick={onOpenCodeModels}>Wybierz model OpenCode <Icon n="right" /></button></div>
             <button className="remove-key" onClick={onRefresh}>Odśwież wykrywanie</button>
           </> : selected === "ollama" ? <>

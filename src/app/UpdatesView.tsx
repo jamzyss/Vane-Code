@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.26.0", [
+    "Dodano logowanie kontem Grok / SuperGrok przez oficjalny przepływ OpenCode.",
+    "Po zalogowaniu odśwież wykrywanie, aby dodać dostępne modele Grok do selektora i routera.",
+  ]],
   ["0.25.0", [
     "Nieudane żądanie AI kończy teraz pustą odpowiedź czytelnym komunikatem zamiast pozostawiać interfejs w stanie oczekiwania.",
     "Komunikaty błędów dostawcy są widoczne zarówno jako wyjątki, jak i tekst zwrócony przez Tauri.",

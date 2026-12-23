@@ -35,7 +35,7 @@ export async function scanOpenCode(): Promise<ProviderStatus> { return isNative 
 export async function getOpenCodeUrl(): Promise<string> { return isNative ? invoke("get_opencode_url") : "http://127.0.0.1:4096"; }
 export async function saveOpenCodeUrl(url: string): Promise<void> { if (isNative) await invoke("save_opencode_url", { url }); }
 
-export async function beginProviderLogin(providerId: "openai" | "anthropic" | "google"): Promise<void> {
+export async function beginProviderLogin(providerId: "openai" | "anthropic" | "google" | "xai"): Promise<void> {
   if (!isNative) throw new Error("Logowanie do kont dostawców wymaga aplikacji desktopowej.");
   await invoke("begin_provider_login", { providerId });
 }

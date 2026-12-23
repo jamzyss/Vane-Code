@@ -217,3 +217,7 @@ Kanał Stabilny: `https://github.com/jamzyss/Vane-Code/releases/latest/download/
 Aby opublikować kanał, dodaj w repozytorium GitHub sekret `TAURI_SIGNING_PRIVATE_KEY` z zawartością pliku `src-tauri/.updater-key/updater.key` oraz opcjonalnie `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, gdy klucz ma hasło. Ustaw repozytorium jako publiczne, bo aktualizacje pobierają plik `latest.json` bez logowania. Workflow `.github/workflows/publish-update.yml` buduje i podpisuje pakiety po wypchnięciu taga `v<wersja>` (kanał Stabilny) albo po ręcznym uruchomieniu z kanałem `early` (wydanie wstępne z tagiem `early-access`).
 
 Przełącznik „Zezwalaj członkom zespołu na aktualizacje” reaguje na plik `team-update-request` w katalogu `%APPDATA%\dev.smartrouter.desktop`. Skrypt `./scripts/request-team-update.ps1` zapisuje taką prośbę, a aplikacja instaluje aktualizację, gdy jest bezczynna.
+
+## Wersja desktopowa 0.26.0
+
+Dodano logowanie kontem Grok/SuperGrok przez oficjalny przepływ OpenCode. Po zalogowaniu odśwież wykrywanie i wybierz model OpenCode w selektorze. Klucz xAI API pozostaje osobną metodą. Ustawienia OpenCode udostępniają także logowania ChatGPT, Claude Code i Google AI Ultra.
