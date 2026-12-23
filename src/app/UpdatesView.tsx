@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.29.0", [
+    "Długie zadania Code nie są już przerywane po 3 minutach. Limit 30 minut bezczynności odnawia się przy każdym zdarzeniu OpenCode; tryb planowania ma limit 5 minut.",
+    "Instrukcje trybu Code wymagają przejścia od planu przez wszystkie kroki i weryfikację, bez zatrzymywania się po częściowej zmianie.",
+  ]],
   ["0.27.0", [
     "Tryb Code uruchamia agenta OpenCode Build: najpierw planuje, potem wdraża zmiany w wybranym folderze projektu i sprawdza wynik.",
     "Komenda /goal <zadanie> przełącza na Code i wykonuje cel w trybie Plan + Build. Zwykły Chat nadal używa agenta tylko do planowania.",

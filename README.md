@@ -225,3 +225,7 @@ Dodano logowanie kontem Grok/SuperGrok przez oficjalny przepływ OpenCode. Po za
 ## Wersja desktopowa 0.27.0
 
 W trybie Code Vane Code uruchamia agenta OpenCode Build, który najpierw planuje, potem wykonuje zmiany w wybranym folderze i sprawdza wynik. /goal <zadanie> przełącza rozmowę na Code i uruchamia ten przebieg. Wymaga folderu projektu oraz modelu OpenCode. Tryb Chat pozostaje tylko do rozmowy i planowania.
+
+## Wersja desktopowa 0.29.0
+
+Długie zadania Code nie są już ucinane po stałych 180 sekundach. Agent Build może pracować do 30 minut bez zdarzeń OpenCode; zwykłe planowanie ma limit 5 minut bezczynności. Każde zdarzenie CLI odnawia limit. Szczegóły w `RELEASE_NOTES_0.29.0.md`.

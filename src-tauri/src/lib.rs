@@ -1227,7 +1227,7 @@ async fn send_message(
         }
         if !code_context.is_empty() { context.push_str("\n\n"); context.push_str(&code_context); }
         if code_mode {
-            context.push_str("\n\nTryb Plan + Build: najpierw przygotuj krótki plan działania, a następnie od razu wykonaj całe zadanie w folderze projektu. Używaj narzędzi Build do edycji plików i uruchamiania poleceń. Nie kończ na samym planie. Po zmianach uruchom odpowiednie testy lub kompilację i popraw znalezione problemy.");
+            context.push_str("\n\nTryb Plan + Build: przygotuj krótki plan i od razu wykonaj całe zadanie w folderze projektu. Nie kończ po planie ani po częściowej zmianie. Przechodź do następnego kroku samodzielnie, nie czekaj na potwierdzenie. Po każdej zmianie sprawdź wynik odpowiednimi testami lub kompilacją; jeśli sprawdzenie ujawni problem, napraw go i ponów sprawdzenie. Gdy polecenie jeszcze działa, poczekaj na jego wynik. Zakończ dopiero po wykonaniu celu albo po konkretnym błędzie blokującym; wtedy opisz dokładnie blokadę.");
         }
         context.push_str("\n\n");
         context.push_str(COMPLETION_RULE);
