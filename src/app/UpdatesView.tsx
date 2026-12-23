@@ -5,6 +5,9 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.23.0", [
+    "Komunikaty z OpenCode wyjaśniają teraz limit dostawcy (HTTP 429) i brak logowania, zamiast ukrywać przyczynę pod ogólnym błędem.",
+  ]],
   ["0.22.0", [
     "Agent po wykonaniu zadania sprawdza swoją pracę: uruchamia testy lub kompilację i dokańcza to, co jest niepełne albo nie działa.",
   ]],

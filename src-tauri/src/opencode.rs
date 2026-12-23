@@ -432,6 +432,22 @@ pub fn event(value: &Value) -> (Option<String>, u64) {
     (text, tokens)
 }
 
+fn generation_error(value: &Value) -> String {
+    let kind = value.pointer("/error/type").and_then(Value::as_str).unwrap_or_default();
+    match kind {
+        "provider.free-limit" | "provider.ratelimit" => {
+            "OpenCode odrzucił żądanie: limit dostawcy został wyczerpany (HTTP 429). Wybierz inny model albo połącz w OpenCode dostawcę z własnym dostępem.".into()
+        }
+        "provider.auth" | "provider_auth" => {
+            "OpenCode nie ma aktywnego logowania do tego dostawcy. Zaloguj go w OpenCode i ponów próbę.".into()
+        }
+        _ => value.pointer("/error/message").and_then(Value::as_str)
+            .filter(|message| !message.trim().is_empty())
+            .map(|message| format!("OpenCode: {}", message.chars().take(400).collect::<String>()))
+            .unwrap_or_else(|| "OpenCode zgłosił błąd podczas generowania odpowiedzi.".into()),
+    }
+}
+
 pub async fn generate<F>(
     executable: Option<&Path>,
     model: &str,
@@ -469,7 +485,7 @@ where
                     output.push_str(&text);
                 }
                 if value.get("type").and_then(Value::as_str) == Some("error") {
-                    return Err("OpenCode zgłosił błąd podczas generowania.".to_owned());
+                    return Err(generation_error(&value));
                 }
             }
         }
@@ -537,6 +553,14 @@ mod tests {
             .1,
             8
         );
+    }
+
+    #[test]
+    fn explains_opencode_free_usage_limit() {
+        let error = generation_error(&serde_json::json!({"type":"error","error":{"type":"provider.free-limit","message":"Free usage limit reached","status":429}}));
+        assert!(error.contains("limit dostawcy został wyczerpany"));
+        assert!(error.contains("HTTP 429"));
+        assert!(error.contains("Wybierz inny model"));
     }
 
     #[test]
