@@ -401,6 +401,12 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;str
 .upd-card>.upd-row:last-child{border-bottom:0}
 .upd-row h3{margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14.5px;font-weight:600;letter-spacing:-.01em}
 .upd-row p{margin:4px 0 0;font-size:12.5px;line-height:1.5;color:var(--mute);max-width:580px}
+.version-guide{padding:14px 16px;margin:2px 0 8px;border:1px solid var(--line);border-radius:14px;background:var(--surface2)}
+.version-guide h3{margin:0 0 8px;font-size:13px;font-weight:600}
+.version-guide>div{display:grid;gap:4px}
+.version-guide p{margin:0;color:var(--mute);font-size:12px;line-height:1.5}
+.version-guide code{padding:1px 5px;border:1px solid var(--line);border-radius:5px;color:var(--accent);font-family:var(--vc-font-mono)}
+.version-guide small{display:block;margin-top:8px;color:var(--mute)}
 .upd-badge{display:inline-block;padding:2px 8px;border-radius:99px;border:1px solid rgba(232,201,90,.35);background:rgba(232,201,90,.12);color:#e8c95a;font-size:11px;font-weight:600}
 .tgl{position:relative;width:38px;height:22px;flex:none;border-radius:99px;border:1px solid var(--line2);background:var(--raise2);transition:background .25s,border-color .25s}
 .tgl i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--mute);transition:transform .5s var(--spring),width .18s,background .25s}

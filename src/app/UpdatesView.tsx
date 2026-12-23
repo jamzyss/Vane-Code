@@ -5,6 +5,9 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.24.0", [
+    "W ustawieniach wyjaśniono części numeru MAJOR.MINOR.PATCH oraz zasady wersjonowania Vane Code dla zmian wprowadzanych przez AI.",
+  ]],
   ["0.23.0", [
     "Komunikaty z OpenCode wyjaśniają teraz limit dostawcy (HTTP 429) i brak logowania, zamiast ukrywać przyczynę pod ogólnym błędem.",
   ]],
@@ -139,6 +142,7 @@ export function UpdatesView({ busy, onDiagnose }: { busy: boolean; onDiagnose: (
       <div className="upd-row"><div><h3>Wersja {packageInfo.version}</h3>
         <p>Kanał: {channel === "early" ? "Wczesny dostęp" : "Stabilny"}. {statusText || "Sprawdź dostępność nowej wersji."}</p></div>
         <button className="btn" onClick={() => void check()} disabled={working || busy || inFlight} title="Sprawdza kanał wydań GitHub">{phase === "checking" ? "Sprawdzam…" : "Sprawdź aktualizacje"}</button></div>
+      <section className="version-guide" aria-labelledby="version-guide-title"><h3 id="version-guide-title">Jak czytać numer wersji?</h3><div><p><code>0</code> — MAJOR: Vane Code jest przed stabilnym wydaniem 1.0; nie deklarujemy jeszcze stabilności API ani formatów danych.</p><p><code>23</code> — MINOR: numer wydania funkcji. W tym repozytorium AI zwiększa tę część o 1 przy każdej zmianie.</p><p><code>0</code> — PATCH: licznik poprawek w obrębie wydania minor. Tutaj jest zerowany przy każdym nowym wydaniu minor.</p></div><small>Przykład: <code>0.23.0</code> = linia 0, wydanie minor 23, patch 0.</small></section>
       {toggle("earlyAccess", "Wczesny dostęp", "Vane Code otrzymuje każde wydanie w trakcie wdrażania, przed większością komputerów. Kanał czyta wydanie z tagiem early-access.", "Może być niestabilny")}
       <div className="upd-row"><div><h3>Uruchom ponownie Vane Code</h3><p>Instalacja w tle, gdy żaden agent nie pracuje.</p></div>
         <button className="btn" disabled={busy || working || inFlight} title={status?.state === "error" ? status.message : "Pobiera i instaluje najnowszą wersję z wybranego kanału"} onClick={() => void install()}>{installLabel}</button></div>
