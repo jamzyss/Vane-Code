@@ -186,6 +186,10 @@ Interfejs przestrzega przepisu Vane Code: tokeny, DM Sans i Geist Mono, górna b
 
 Zużycie tokenów jest liczone w każdej odpowiedzi: z wartości zgłoszonych przez dostawcę albo z szacunku (jeden token na cztery znaki promptu i odpowiedzi), gdy dostawca ich nie podaje. Obejmuje to OpenCode, porównania modeli i generowanie obrazów. Podgląd Vite zapisuje tokeny, wiadomości i żądania w `localStorage`, więc profil, wykres aktywności i cel dnia liczą się także bez Tauri. Szczegóły w `RELEASE_NOTES_0.16.0.md`.
 
+## Wersja desktopowa 0.20.0
+
+Naprawiono budowanie dla Linuksa (referencja polecenia logowania w terminalu) i usunięto ostrzeżenie o nieosiągalnym kodzie w instalacji aktualizacji na macOS i Linuksie. Szczegóły w `RELEASE_NOTES_0.20.0.md`.
+
 ## Wersja desktopowa 0.19.0
 
 Nowa rozmowa dziedziczy projekt bieżącej rozmowy, także gdy jest jeszcze szkicem. Komenda `/wyczysc` usuwa wiadomości z bazy. W widoku „Pamięć projektu” można zmienić nazwę i usunąć projekt. Szczegóły w `RELEASE_NOTES_0.19.0.md`.

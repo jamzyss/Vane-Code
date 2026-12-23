@@ -327,11 +327,11 @@ pub fn begin_provider_login(provider_id: &str, executable: Option<&Path>) -> Res
     #[cfg(target_os = "linux")]
     {
         let launch = std::process::Command::new("x-terminal-emulator")
-            .args(["-e", "sh", "-lc", command])
+            .args(["-e", "sh", "-lc", &command])
             .spawn();
         if launch.is_err() {
             std::process::Command::new("xterm")
-                .args(["-e", "sh", "-lc", command])
+                .args(["-e", "sh", "-lc", &command])
                 .spawn()
                 .map_err(|error| {
                     format!("Zainstaluj emulator terminala, aby dokończyć logowanie: {error}")

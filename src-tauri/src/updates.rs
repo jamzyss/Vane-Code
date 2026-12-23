@@ -346,8 +346,13 @@ fn install_ready(app: &AppHandle) -> Result<(), String> {
         return Err(message);
     }
     #[cfg(not(windows))]
-    app.restart();
-    Ok(())
+    {
+        app.restart()
+    }
+    #[cfg(windows)]
+    {
+        Ok(())
+    }
 }
 
 async fn check_inner(app: &AppHandle, download: bool, install: bool) -> Result<UpdateStatus, String> {
