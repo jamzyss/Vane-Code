@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.25.0", [
+    "Nieudane żądanie AI kończy teraz pustą odpowiedź czytelnym komunikatem zamiast pozostawiać interfejs w stanie oczekiwania.",
+    "Komunikaty błędów dostawcy są widoczne zarówno jako wyjątki, jak i tekst zwrócony przez Tauri.",
+  ]],
   ["0.24.0", [
     "W ustawieniach wyjaśniono części numeru MAJOR.MINOR.PATCH oraz zasady wersjonowania Vane Code dla zmian wprowadzanych przez AI.",
   ]],

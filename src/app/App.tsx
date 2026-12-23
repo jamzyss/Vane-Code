@@ -215,6 +215,11 @@ export function App() {
     return draftSpaceRef.current;
   };
   const displayName = preferences.displayName.trim();
+  const errorMessage = (error: unknown, fallback: string) => {
+    if (typeof error === "string" && error.trim()) return error;
+    if (error instanceof Error && error.message.trim()) return error.message;
+    return fallback;
+  };
   const initials = displayName ? displayName.split(/\s+/).slice(0, 2).map((part) => part[0].toLocaleUpperCase()).join("") : (localProfile?.initials || "VC");
 
   useEffect(() => { writeUiPreferences(preferences); }, [preferences]);
@@ -440,7 +445,13 @@ export function App() {
         await sendMessage(chatId, content, applyDelta, selectedModel ?? undefined, activeRole?.id, mcpIds, true, workspaceMode === "code");
       }
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Nie udało się wysłać wiadomości.");
+      const message = errorMessage(error, "Nie udało się wysłać wiadomości.");
+      if (activeChatIdRef.current === chatId) {
+        setMessages((current) => current.map((item) => item.role === "assistant" && item.done === false
+          ? { ...item, content: item.content || `Nie udało się uzyskać odpowiedzi.\n\n${message}`, done: true }
+          : item));
+      }
+      notify(message);
     } finally {
       setBusy(false); setCanStop(false); setWorkingId(null); generationChat.current = null;
       void getUsageSummary().then(setUsage);
@@ -477,7 +488,13 @@ export function App() {
       }
       notify(stopRequested.current ? "Praca zespołu zatrzymana." : "Zespół zakończył pracę.");
     } catch (error) {
-      notify(typeof error === "string" ? error : error instanceof Error ? error.message : "Praca zespołu została przerwana.");
+      const message = errorMessage(error, "Praca zespołu została przerwana.");
+      if (activeChatIdRef.current === generationChat.current) {
+        setMessages((current) => current.map((item) => item.role === "assistant" && item.done === false
+          ? { ...item, content: item.content || `Nie udało się uzyskać odpowiedzi.\n\n${message}`, done: true }
+          : item));
+      }
+      notify(message);
     } finally {
       setActiveRole(null); setBusy(false); setCanStop(false); generationChat.current = null;
       void listChats().then(setChats);
