@@ -79,9 +79,21 @@ impl Provider for OpenAiProvider {
         timeout: Duration,
     ) -> Result<ProviderResponse, ProviderError> {
         let key = api_key.ok_or(ProviderError::Authentication)?;
+        let messages: Vec<serde_json::Value> = request.messages.iter().map(|message| {
+            let content = if message.images.is_empty() {
+                serde_json::Value::String(message.content.clone())
+            } else {
+                let mut blocks = vec![serde_json::json!({"type":"text","text":message.content})];
+                blocks.extend(message.images.iter().map(|image| serde_json::json!({
+                    "type":"image_url","image_url":{"url":format!("data:{};base64,{}",image.mime_type,image.data)}
+                })));
+                serde_json::Value::Array(blocks)
+            };
+            serde_json::json!({"role":message.role,"content":content})
+        }).collect();
         let mut body = serde_json::json!({
             "model": request.model.0,
-            "messages": request.messages,
+            "messages": messages,
             "stream": true,
             "temperature": request.temperature.unwrap_or(0.7)
         });

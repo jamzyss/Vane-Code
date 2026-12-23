@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.32.0", [
+    "Wklej zrzut ekranu przez Ctrl+V albo dodaj maksymalnie 6 obrazów z dysku. Obrazy są wysyłane do modeli vision OpenAI, Claude, Gemini lub Ollama i pozostają zapisane lokalnie przy rozmowie.",
+    "Dodano logowania OpenCode dla ChatGPT, Claude, Gemini, Grok, Hermes, Mistral, DeepSeek, OpenRouter, Kimi, Inception i GitHub Copilot. Cursor, Cline, Pi, Muse i Devin są widoczne jako aplikacje bez bezpośredniego adaptera.",
+  ]],
   ["0.31.0", [
     "Wiadomości OpenCode pokazują dziennik użytych narzędzi: tytuł działania, polecenie lub ścieżkę i skrócony wynik. Dziennik można rozwinąć albo zwinąć.",
     "Sekrety znalezione w szczegółach poleceń i wyników są ukrywane. Dostawcy, którzy nie udostępniają zdarzeń narzędzi, nie pokazują fikcyjnego toku pracy.",

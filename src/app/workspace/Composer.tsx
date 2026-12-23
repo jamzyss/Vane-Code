@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { ModelOption } from "../../lib/types";
+import type { ImageAttachment, ModelOption } from "../../lib/types";
 import { flip, morph, popIn, reducedMotion, spark } from "./anim";
 import { I, Icon } from "./icons";
 
@@ -15,7 +15,7 @@ const COMMANDS: [string, string][] = [
 export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onCompare, compareMode,
   onSettings, modelLabel, onMcp, mcpCount, mode, profileLabel, projectPath, onProject, draftKey, onRecall,
   models, onPickModel, selectedModel, onActivity, flipFrom, onFlipped }: {
-  canStop: boolean; onStop: () => void; initialDraft: string; onSubmit: (text: string, image?: boolean) => void;
+  canStop: boolean; onStop: () => void; initialDraft: string; onSubmit: (text: string, image?: boolean, attachments?: ImageAttachment[]) => void;
   busy: boolean; onCompare: () => void; compareMode: boolean; onSettings: () => void; modelLabel?: string;
   onMcp: () => void; mcpCount: number; mode: "code" | "chat"; profileLabel: string; projectPath: string; onProject: () => void;
   draftKey: string; onRecall: () => string | null; models: ModelOption[]; onPickModel: (model: ModelOption | null) => void;
@@ -27,6 +27,7 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
   });
   const [imageMode, setImageMode] = useState(false);
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
+  const [images, setImages] = useState<ImageAttachment[]>([]);
   const [status, setStatus] = useState("");
   const [plusOpen, setPlusOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -126,12 +127,30 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
     el.style.height = `${Math.max(58, Math.min(190, el.scrollHeight))}px`;
   };
   const submit = () => {
-    if ((!value.trim() && !attachment) || busy) return;
-    const text = value.trim() + (attachment ? `\n\nPlik: ${attachment.name}\n${attachment.text}` : "");
+    if ((!value.trim() && !attachment && images.length === 0) || busy) return;
+    const text = value.trim() + (attachment ? `\n\nPlik: ${attachment.name}\n${attachment.text}` : "") || (images.length ? "Przeanalizuj załączony obraz." : "");
     try { localStorage.removeItem(`vane-code.draft.${draftKey}`); } catch { /* ignore */ }
-    onSubmit(text.trim(), imageMode && !compareMode);
-    setValue(""); setAttachment(null); setStatus("");
+    onSubmit(text.trim(), imageMode && !compareMode, images);
+    setValue(""); setAttachment(null); setImages([]); setStatus("");
     if (textarea.current) textarea.current.style.height = "";
+  };
+  const readImages = async (files: File[]) => {
+    const chosen = files.filter((item) => item.type.startsWith("image/"));
+    if (!chosen.length) return;
+    if (images.length + chosen.length > 6) { setStatus("Możesz dodać maksymalnie 6 obrazów."); return; }
+    const results = await Promise.all(chosen.map(async (item): Promise<ImageAttachment | null> => {
+      if (item.size > 8_000_000) { setStatus(`Obraz ${item.name} przekracza limit 8 MB.`); return null; }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("read")); reader.readAsDataURL(item);
+      }).catch(() => "");
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/);
+      return match ? { name: item.name || "Wklejony obraz", mimeType: match[1], data: match[2] } : null;
+    }));
+    const valid = results.filter((item): item is ImageAttachment => item !== null);
+    const bytes = [...images, ...valid].reduce((total, item) => total + Math.floor(item.data.length * 3 / 4), 0);
+    if (bytes > 16_000_000) { setStatus("Łączny rozmiar obrazów może wynosić do 16 MB."); return; }
+    if (valid.length) { setImages((current) => [...current, ...valid]); setStatus(""); }
+    if (valid.length !== chosen.length) setStatus((current) => current || "Obsługiwane formaty obrazów: PNG, JPEG, WebP i GIF.");
   };
   const parts = (modelLabel ?? "Auto · router").split(" · ");
   const modelName = parts[0];
@@ -145,12 +164,14 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
   return (
     <div className="composer" ref={rootRef}>
       {attachment && <div className="attachment-chip">{attachment.name}<button aria-label="Usuń załącznik" onClick={() => setAttachment(null)}><Icon n="x" /></button></div>}
+      {!!images.length && <div className="image-attachments">{images.map((image, index) => <figure key={`${image.name}-${index}`}><img src={`data:${image.mimeType};base64,${image.data}`} alt={image.name} /><figcaption>{image.name}</figcaption><button aria-label={`Usuń ${image.name}`} onClick={() => setImages((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Icon n="x" /></button></figure>)}</div>}
       {status && <p className="composer-status" role="status">{status}</p>}
       <div className="composer-box" ref={boxRef}>
         <textarea ref={textarea} value={value} aria-label="Wiadomość" rows={1}
           title="Enter — wyślij · Shift + Enter — nowa linia · / — polecenia · strzałka w górę — ostatnia wiadomość"
           placeholder={imageMode && !compareMode ? "Opisz obraz…" : mode === "code" ? "Opisz zadanie…" : "Napisz wiadomość…"}
           onChange={(e) => { setValue(e.target.value); resize(e.target); onInput(e.target); }}
+          onPaste={(event) => { const files = [...event.clipboardData.items].filter((item) => item.type.startsWith("image/")).map((item) => item.getAsFile()).filter((item): item is File => !!item); if (files.length) { event.preventDefault(); void readImages(files); } }}
           onKeyDown={(e) => {
             if (e.key === "ArrowUp" && !value) { const previous = onRecall(); if (previous) { e.preventDefault(); setValue(previous); } }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
@@ -174,9 +195,12 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
             <button className={`attach ${plusOpen ? "on" : ""}`} aria-label="Dodaj lub wybierz narzędzia" aria-expanded={plusOpen}
               onClick={() => { setPlusOpen((v) => !v); setModelOpen(false); setCmdOpen(false); }}><Icon n="plus" /></button>
           </div>
-          <input ref={file} type="file" hidden accept=".txt,.md,.json,.csv,.ts,.tsx,.js,.jsx,.rs,.py,.toml,.yaml,.yml,.css,.html"
+          <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.csv,.ts,.tsx,.js,.jsx,.rs,.py,.toml,.yaml,.yml,.css,.html"
             onChange={async (e) => {
-              const selected = e.target.files?.[0]; e.target.value = "";
+              const selectedFiles = [...(e.target.files ?? [])]; e.target.value = "";
+              const selectedImages = selectedFiles.filter((item) => item.type.startsWith("image/"));
+              if (selectedImages.length) { await readImages(selectedImages); return; }
+              const selected = selectedFiles[0];
               if (!selected) return;
               if (selected.size > 200_000) { setStatus("Plik tekstowy może mieć do 200 KB."); return; }
               try { setAttachment({ name: selected.name, text: await selected.text() }); setStatus(""); }

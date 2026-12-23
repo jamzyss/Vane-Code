@@ -160,7 +160,9 @@ impl Provider for GeminiProvider {
             .collect::<Vec<_>>()
             .join("\n\n");
         let contents: Vec<_> = request.messages.iter().filter(|m| m.role != "system").map(|m| {
-            json!({ "role": if m.role == "assistant" { "model" } else { "user" }, "parts": [{ "text": m.content }] })
+            let mut parts = vec![json!({"text":m.content})];
+            parts.extend(m.images.iter().map(|image| json!({"inlineData":{"mimeType":image.mime_type,"data":image.data}})));
+            json!({ "role": if m.role == "assistant" { "model" } else { "user" }, "parts": parts })
         }).collect();
         let mut body = json!({ "contents": contents });
         if !system.is_empty() {

@@ -17,6 +17,7 @@ use crate::{
     },
 };
 use chrono::Utc;
+use base64::Engine;
 use keyring::Entry;
 use rusqlite::Connection;
 use std::{path::PathBuf, sync::Mutex, time::Duration};
@@ -732,6 +733,7 @@ async fn compare_message(
         created_at: Utc::now().to_rfc3339(),
         route_reason: None,
         activities: Vec::new(),
+        attachments: Vec::new(),
     };
     let (history, notes) = {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -747,6 +749,7 @@ async fn compare_message(
         .map(|message| ChatMessage {
             role: message.role,
             content: message.content,
+            images: message.attachments,
         })
         .collect();
     if !notes.is_empty() {
@@ -758,10 +761,11 @@ async fn compare_message(
                     "Kontekst projektu:\n{}",
                     prompt::compact_notes(notes.iter().map(|note| note.content.clone()), 6_000)
                 ),
+                images: Vec::new(),
             },
         );
     }
-    messages.insert(0, ChatMessage { role: "system".to_owned(), content: COMPLETION_RULE.to_owned() });
+    messages.insert(0, ChatMessage { role: "system".to_owned(), content: COMPLETION_RULE.to_owned(), images: Vec::new() });
     let messages = prompt::compact_history(messages, 12_000);
     let url = state
         .ollama_url
@@ -985,6 +989,23 @@ async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<Provide
         detail: scan.detail,
         remaining: None,
     };
+    let opencode_accounts = [
+        ("chatgpt", "ChatGPT", "openai"),
+        ("claude-account", "Claude konto", "anthropic"),
+        ("gemini-account", "Gemini konto", "google"),
+        ("grok-account", "Grok konto", "xai"),
+        ("nous", "Hermes", "nous"),
+        ("mistral", "Mistral", "mistral"),
+        ("deepseek", "DeepSeek", "deepseek"),
+        ("openrouter", "OpenRouter", "openrouter"),
+        ("moonshotai", "Kimi", "moonshotai"),
+        ("inception", "Inception", "inception"),
+        ("github-copilot", "GitHub Copilot", "github-copilot"),
+    ].into_iter().map(|(id, name, model_prefix)| opencode_account_status(id, name, model_prefix, &scan.models)).collect::<Vec<_>>();
+    let app_integrations = [("cursor", "Cursor"), ("cline", "Cline"), ("pi", "Pi"), ("muse", "Muse"), ("devin", "Devin"), ("custom", "Własny dostawca")].into_iter().map(|(id, name)| ProviderStatus {
+        id: id.into(), name: name.into(), kind: "app".into(), connected: false,
+        connection_state: "disconnected".into(), detail: "Brak bezpośredniego adaptera w tej wersji".into(), remaining: None,
+    }).collect::<Vec<_>>();
     Ok(vec![
         ollama_status,
         opencode_status,
@@ -992,7 +1013,17 @@ async fn get_provider_statuses(state: State<'_, AppState>) -> Result<Vec<Provide
         cloud_status("anthropic", "Claude"),
         cloud_status("google", "Gemini"),
         cloud_status("xai", "Grok"),
-    ])
+    ].into_iter().chain(opencode_accounts).chain(app_integrations).collect())
+}
+
+fn opencode_account_status(id: &str, name: &str, model_prefix: &str, models: &[String]) -> ProviderStatus {
+    let count = models.iter().filter(|model| model.starts_with(&format!("{model_prefix}/"))).count();
+    ProviderStatus {
+        id: id.into(), name: name.into(), kind: "opencode-account".into(), connected: count > 0,
+        connection_state: if count > 0 { "connected_local" } else { "disconnected" }.into(),
+        detail: if count > 0 { format!("{count} modeli przez OpenCode") } else { "Połącz konto przez OpenCode".into() },
+        remaining: None,
+    }
 }
 
 fn cloud_status(id: &str, name: &str) -> ProviderStatus {
@@ -1092,6 +1123,7 @@ async fn generate_image(
         created_at: Utc::now().to_rfc3339(),
         route_reason: None,
         activities: Vec::new(),
+        attachments: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1116,6 +1148,7 @@ async fn generate_image(
             entry.score
         )),
         activities: Vec::new(),
+        attachments: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1140,15 +1173,28 @@ async fn send_message(
     mcp_server_ids: Option<Vec<String>>,
     include_project_context: Option<bool>,
     include_code_project: Option<bool>,
+    attachments: Option<Vec<domain::ImageAttachment>>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let attachments = attachments.unwrap_or_default();
+    let mut attachment_bytes = 0usize;
+    let invalid_attachment = attachments.iter().any(|attachment| {
+        !matches!(attachment.mime_type.as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif")
+            || base64::engine::general_purpose::STANDARD.decode(&attachment.data).map_or(true, |bytes| {
+                attachment_bytes = attachment_bytes.saturating_add(bytes.len());
+                bytes.len() > 8_000_000 || attachment_bytes > 16_000_000
+            })
+    });
+    if attachments.len() > 6 || invalid_attachment {
+        return Err("Załączniki muszą być obrazami PNG, JPEG, WebP lub GIF, maksymalnie 6 obrazów i 16 MB łącznie.".into());
+    }
     let (_generation, mut stopped) = state.generations.begin(&chat_id)?;
     let text = prompt::optimize_user_text(&content);
-    if text.is_empty() {
+    if text.is_empty() && attachments.is_empty() {
         return Err("Wiadomość nie może być pusta.".to_owned());
     }
-    let task_type = router::classify_task(&text).to_owned();
+    let task_type = if attachments.is_empty() { router::classify_task(&text).to_owned() } else { "image".to_owned() };
     let user_message = Message {
         id: Uuid::new_v4().to_string(),
         role: "user".to_owned(),
@@ -1158,6 +1204,7 @@ async fn send_message(
         created_at: Utc::now().to_rfc3339(),
         route_reason: None,
         activities: Vec::new(),
+        attachments: attachments.clone(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1196,6 +1243,9 @@ async fn send_message(
     } else { None };
     if code_mode && !code_project_root.as_deref().is_some_and(|path| path.is_dir()) {
         return Err("W trybie Code wskaż istniejący folder projektu przyciskiem Folder projektu.".into());
+    }
+    if !attachments.is_empty() && model.as_ref().is_some_and(|choice| choice.provider_id == "opencode") {
+        return Err("Załączniki obrazów wymagają modelu multimodalnego OpenAI, Claude, Gemini lub Ollama. Wybierz inny model.".into());
     }
     let code_context = code_project_root.as_deref()
         .map(code_project_context)
@@ -1297,6 +1347,7 @@ async fn send_message(
             created_at: Utc::now().to_rfc3339(),
             route_reason: Some(if code_mode { "OpenCode · Plan + Build" } else { "OpenCode · tryb planowania" }.into()),
             activities,
+            attachments: Vec::new(),
         };
         {
             let db = state.db.lock().map_err(|e| e.to_string())?;
@@ -1505,6 +1556,7 @@ async fn send_message(
         .map(|message| ChatMessage {
             role: message.role,
             content: message.content,
+            images: message.attachments,
         })
         .collect();
     if !notes.is_empty() {
@@ -1517,12 +1569,13 @@ async fn send_message(
             ChatMessage {
                 role: "system".to_owned(),
                 content: format!("Kontekst projektu:\n{context}"),
+                images: Vec::new(),
             },
         );
     }
-    messages.insert(0, ChatMessage { role: "system".to_owned(), content: COMPLETION_RULE.to_owned() });
+    messages.insert(0, ChatMessage { role: "system".to_owned(), content: COMPLETION_RULE.to_owned(), images: Vec::new() });
     if !code_context.is_empty() {
-        messages.insert(0, ChatMessage { role: "system".to_owned(), content: code_context });
+        messages.insert(0, ChatMessage { role: "system".to_owned(), content: code_context, images: Vec::new() });
     }
     if let Some(role) = role {
         messages.insert(
@@ -1530,6 +1583,7 @@ async fn send_message(
             ChatMessage {
                 role: "system".to_owned(),
                 content: role.instruction,
+                images: Vec::new(),
             },
         );
     }
@@ -1559,6 +1613,7 @@ async fn send_message(
                         "Katalogi MCP wybrane przez użytkownika. Gdy potrzebujesz narzędzia, zaproponuj wywołanie w bloku kodu oznaczonym mcp-call z obiektem JSON zawierającym serverId, name i arguments. Użytkownik może zatwierdzić wywołanie w interfejsie. Nie twierdź, że narzędzie zostało wywołane. Dane katalogów: {}",
                         serde_json::Value::Array(catalogs)
                     ),
+                    images: Vec::new(),
                 },
             );
         }
@@ -1769,6 +1824,7 @@ async fn send_message(
         created_at: Utc::now().to_rfc3339(),
         route_reason: Some(reason.clone()),
         activities: Vec::new(),
+        attachments: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;

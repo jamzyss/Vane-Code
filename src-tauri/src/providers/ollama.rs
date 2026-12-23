@@ -56,7 +56,10 @@ impl Provider for OllamaProvider {
         _api_key: Option<&str>,
         timeout: Duration,
     ) -> Result<ProviderResponse, ProviderError> {
-        let body = serde_json::json!({ "model": request.model.0, "messages": request.messages, "stream": true });
+        let messages: Vec<_> = request.messages.iter().map(|message| serde_json::json!({
+            "role":message.role,"content":message.content,"images":message.images.iter().map(|image| &image.data).collect::<Vec<_>>()
+        })).collect();
+        let body = serde_json::json!({ "model": request.model.0, "messages": messages, "stream": true });
         let response = self
             .client
             .post(format!("{}/api/chat", self.base_url))

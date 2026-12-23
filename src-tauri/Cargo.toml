@@ -1,6 +1,6 @@
 [package]
 name = "vane-code"
-version = "0.31.0"
+version = "0.32.0"
 description = "Vane Code local AI model router"
 authors = ["Vane Code"]
 edition = "2021"
@@ -15,6 +15,7 @@ tauri-build = { version = "2.5", features = [] }
 [dependencies]
 async-stream = "0.3.6"
 async-trait = "0.1"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde", "clock"] }
 futures-util = "0.3"
 keyring = { version = "4.2", default-features = false, features = ["v1", "windows-native-keyring-store"] }

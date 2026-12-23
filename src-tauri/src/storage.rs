@@ -109,6 +109,14 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
            title TEXT NOT NULL,
            detail TEXT,
            output TEXT
+         );
+         CREATE TABLE IF NOT EXISTS message_attachments (
+           message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+           position INTEGER NOT NULL,
+           name TEXT NOT NULL,
+           mime_type TEXT NOT NULL,
+           data TEXT NOT NULL,
+           PRIMARY KEY (message_id, position)
          );"
     ).map_err(|error| error.to_string())?;
     crate::profile::init(&connection)?;
@@ -189,15 +197,22 @@ pub fn get_messages(connection: &Connection, chat_id: &str) -> Result<Vec<Messag
         id: row.get(0)?, role: row.get(1)?, content: row.get(2)?, model_id: row.get(3)?,
         task_type: row.get(4)?, created_at: row.get(5)?, route_reason: row.get(6)?,
         activities: Vec::new(),
+        attachments: Vec::new(),
     })).map_err(|error| error.to_string())?;
     let mut messages = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
     let mut activity_statement = connection.prepare("SELECT id, tool, title, detail, output FROM message_activity WHERE message_id = ?1 ORDER BY position ASC")
+        .map_err(|error| error.to_string())?;
+    let mut attachments_statement = connection.prepare("SELECT name, mime_type, data FROM message_attachments WHERE message_id = ?1 ORDER BY position ASC")
         .map_err(|error| error.to_string())?;
     for message in &mut messages {
         let rows = activity_statement.query_map([&message.id], |row| Ok(crate::domain::ChatActivity {
             id: row.get(0)?, tool: row.get(1)?, title: row.get(2)?, detail: row.get(3)?, output: row.get(4)?,
         })).map_err(|error| error.to_string())?;
         message.activities = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+        let rows = attachments_statement.query_map([&message.id], |row| Ok(crate::domain::ImageAttachment {
+                name: row.get(0)?, mime_type: row.get(1)?, data: row.get(2)?,
+            })).map_err(|error| error.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+        message.attachments = rows;
     }
     Ok(messages)
 }
@@ -211,12 +226,22 @@ fn insert_message_activity(connection: &Connection, message: &Message) -> Result
     Ok(())
 }
 
+fn insert_message_attachments(connection: &Connection, message: &Message) -> Result<(), String> {
+    for (position, attachment) in message.attachments.iter().enumerate() {
+        connection.execute("INSERT OR REPLACE INTO message_attachments (message_id, position, name, mime_type, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![message.id, position as i64, attachment.name, attachment.mime_type, attachment.data])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub fn insert_message(connection: &Connection, message: &Message, chat_id: &str) -> Result<(), String> {
     connection.execute(
         "INSERT INTO messages (id, chat_id, role, content, model_id, task_type, route_reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![message.id, chat_id, message.role, message.content, message.model_id, message.task_type, message.route_reason, message.created_at],
     ).map_err(|error| error.to_string())?;
     insert_message_activity(connection, message)?;
+    insert_message_attachments(connection, message)?;
     connection.execute("UPDATE chats SET updated_at = ?2 WHERE id = ?1", params![chat_id, message.created_at]).map_err(|error| error.to_string())?;
     if message.role == "user" {
         connection.execute("UPDATE chats SET title = ?2 WHERE id = ?1 AND title = 'Nowa rozmowa'", params![chat_id, title_from_content(&message.content)]).map_err(|error| error.to_string())?;
@@ -230,6 +255,7 @@ pub fn update_assistant_message(connection: &Connection, message: &Message, chat
         params![message.id, chat_id, message.content, message.model_id, message.task_type, message.route_reason, message.created_at],
     ).map_err(|error| error.to_string())?;
     insert_message_activity(connection, message)?;
+    insert_message_attachments(connection, message)?;
     connection.execute("UPDATE chats SET updated_at = ?2 WHERE id = ?1", params![chat_id, message.created_at]).map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -298,10 +324,14 @@ mod preference_tests {
                 id: "tool-1".into(), tool: "bash".into(), title: "cargo test".into(),
                 detail: Some("cargo test".into()), output: Some("ok".into()),
             }],
+            attachments: vec![crate::domain::ImageAttachment {
+                name: "screen.png".into(), mime_type: "image/png".into(), data: "YWJj".into(),
+            }],
         };
         super::update_assistant_message(&db, &message, &chat.id).unwrap();
         let loaded = super::get_messages(&db, &chat.id).unwrap();
         assert_eq!(loaded[0].activities[0].title, "cargo test");
+        assert_eq!(loaded[0].attachments[0].name, "screen.png");
         drop(db);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -332,6 +362,7 @@ mod preference_tests {
                     id: uuid::Uuid::new_v4().to_string(), role: "user".to_owned(), content: content.to_owned(),
                     model_id: None, task_type: None, created_at: chrono::Utc::now().to_rfc3339(), route_reason: None,
                     activities: Vec::new(),
+                    attachments: Vec::new(),
                 };
                 super::insert_message(&db, &message, &chat.id).unwrap();
             }
@@ -353,6 +384,7 @@ mod preference_tests {
                 id: uuid::Uuid::new_v4().to_string(), role: "user".to_owned(), content: "Wiadomość".to_owned(),
                 model_id: None, task_type: None, created_at: chrono::Utc::now().to_rfc3339(), route_reason: None,
                 activities: Vec::new(),
+                attachments: Vec::new(),
             };
             super::insert_message(&db, &message, &chat.id).unwrap();
             super::save_comparison_result(&db, "a", "pair", &chat.id, "ollama", "m", "odp", "coding").unwrap();
@@ -415,6 +447,7 @@ pub fn select_comparison_winner(connection: &mut Connection, comparison_id: &str
             id: winner_id.to_owned(), role: "assistant".to_owned(), model_id: Some(row.get(1)?), content: row.get(2)?,
             task_type: Some(row.get(3)?), created_at: row.get(4)?, route_reason: Some("Wybrany wynik porównania".to_owned()),
             activities: Vec::new(),
+            attachments: Vec::new(),
         }))
     ).map_err(|error| error.to_string())?;
     let count: i64 = transaction.query_row("SELECT COUNT(*) FROM comparison_results WHERE comparison_id = ?1", [comparison_id], |row| row.get(0))
@@ -646,7 +679,7 @@ pub fn display_messages(connection: &Connection, chat_id: &str) -> Result<Vec<Di
     ).map_err(|error| error.to_string())?;
     let rows = statement.query_map([chat_id], |row| Ok(DisplayMessage {
         message: Message { id: row.get(0)?, role: row.get(1)?, content: row.get(2)?, model_id: row.get(3)?,
-            task_type: row.get(4)?, created_at: row.get(5)?, route_reason: row.get(6)?, activities: Vec::new() },
+            task_type: row.get(4)?, created_at: row.get(5)?, route_reason: row.get(6)?, activities: Vec::new(), attachments: Vec::new() },
         comparison_id: row.get(7)?, done: true,
     })).map_err(|error| error.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())

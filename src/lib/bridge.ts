@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AgentRole, ChatDelta, ChatSearchResult, ChatSummary, McpServer, McpTool, Message, ModelBudget, ModelOption, ProjectNote, ProviderStatus, RankingDocument, RegressionResult, ReleaseReview, TaskType, UsageSummary } from "./types";
+import type { AgentRole, ChatDelta, ChatSearchResult, ChatSummary, ImageAttachment, McpServer, McpTool, Message, ModelBudget, ModelOption, ProjectNote, ProviderStatus, RankingDocument, RegressionResult, ReleaseReview, TaskType, UsageSummary } from "./types";
 import initialRanking from "../../src-tauri/resources/ranking.v1.json";
 import { recordLocalUsage } from "./localSettings";
 
@@ -35,7 +35,7 @@ export async function scanOpenCode(): Promise<ProviderStatus> { return isNative 
 export async function getOpenCodeUrl(): Promise<string> { return isNative ? invoke("get_opencode_url") : "http://127.0.0.1:4096"; }
 export async function saveOpenCodeUrl(url: string): Promise<void> { if (isNative) await invoke("save_opencode_url", { url }); }
 
-export async function beginProviderLogin(providerId: "openai" | "anthropic" | "google" | "xai"): Promise<void> {
+export async function beginProviderLogin(providerId: string): Promise<void> {
   if (!isNative) throw new Error("Logowanie do kont dostawców wymaga aplikacji desktopowej.");
   await invoke("begin_provider_login", { providerId });
 }
@@ -166,11 +166,12 @@ export async function sendMessage(
   mcpServerIds: string[] = [],
   includeProjectContext = true,
   includeCodeProject = false,
+  attachments: ImageAttachment[] = [],
 ): Promise<void> {
   if (isNative) {
     const unlisten = await listen<ChatDelta>("chat:delta", (event) => { if (event.payload.chatId === chatId) onDelta(event.payload); });
     try {
-      await invoke("send_message", { chatId, content, model: model ?? null, roleId: roleId ?? null, mcpServerIds, includeProjectContext, includeCodeProject });
+      await invoke("send_message", { chatId, content, model: model ?? null, roleId: roleId ?? null, mcpServerIds, includeProjectContext, includeCodeProject, attachments });
     } finally {
       unlisten();
     }

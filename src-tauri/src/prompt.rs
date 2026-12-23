@@ -157,14 +157,17 @@ mod tests {
             ChatMessage {
                 role: "user".into(),
                 content: "a".repeat(40),
+                images: Vec::new(),
             },
             ChatMessage {
                 role: "assistant".into(),
                 content: "b".repeat(40),
+                images: Vec::new(),
             },
             ChatMessage {
                 role: "user".into(),
                 content: "najnowsze".into(),
+                images: Vec::new(),
             },
         ];
         let compact = compact_history(messages, 15);

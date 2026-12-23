@@ -237,3 +237,7 @@ Długie zadania Code nie są już ucinane po stałych 180 sekundach. Agent Build
 ## Wersja desktopowa 0.31.0
 
 Odpowiedzi OpenCode zawierają rozwijany dziennik zakończonych działań narzędzi, z opisem, poleceniem lub ścieżką i skróconym wynikiem. Szczegóły są filtrowane pod kątem typowych sekretów. Szczegóły w `RELEASE_NOTES_0.31.0.md`.
+
+## Wersja desktopowa 0.32.0
+
+Composer obsługuje obrazy wklejane ze schowka i dodawane z plików, z podglądem oraz analizą przez adaptery vision. Ustawienia zawierają nowe logowania OpenCode i jawnie oznaczone aplikacje, które nie mają bezpośredniej integracji. Szczegóły w `RELEASE_NOTES_0.32.0.md`.

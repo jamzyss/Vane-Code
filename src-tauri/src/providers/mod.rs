@@ -119,6 +119,8 @@ pub struct ModelId(pub String);
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(default)]
+    pub images: Vec<crate::domain::ImageAttachment>,
 }
 
 #[derive(Clone, Debug)]

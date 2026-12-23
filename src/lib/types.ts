@@ -23,7 +23,10 @@ export interface Message {
   comparisonId?: string;
   done?: boolean;
   activities?: ChatActivity[];
+  attachments?: ImageAttachment[];
 }
+
+export interface ImageAttachment { name: string; mimeType: string; data: string }
 
 export interface ChatActivity {
   id: string;
@@ -114,7 +117,7 @@ export interface AgentRole {
 export interface ProviderStatus {
   id: string;
   name: string;
-  kind: "cloud" | "local";
+  kind: "cloud" | "local" | "opencode-account" | "app";
   connected: boolean;
   connectionState: "connected_local" | "connected_key" | "disconnected";
   detail: string;

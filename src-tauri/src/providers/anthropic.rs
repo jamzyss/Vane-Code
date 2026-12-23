@@ -112,6 +112,13 @@ impl Provider for AnthropicProvider {
             .messages
             .into_iter()
             .filter(|m| m.role != "system")
+            .map(|message| {
+                let mut content = vec![json!({"type":"text","text":message.content})];
+                content.extend(message.images.into_iter().map(|image| json!({
+                    "type":"image","source":{"type":"base64","media_type":image.mime_type,"data":image.data}
+                })));
+                json!({"role":message.role,"content":content})
+            })
             .collect();
         let body = json!({ "model": request.model.0, "system": system, "messages": messages,
             "max_tokens": 4096, "stream": true });

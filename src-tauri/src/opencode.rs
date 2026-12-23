@@ -291,10 +291,21 @@ pub async fn generate_http(
 pub fn provider_login_command(provider_id: &str) -> Result<&'static str, String> {
     match provider_id {
         "openai" => Ok("opencode auth login openai"),
+        "chatgpt" => Ok("opencode auth login openai"),
         "google" => Ok("opencode auth login google"),
+        "gemini-account" => Ok("opencode auth login google"),
         "xai" => Ok("opencode auth login xai"),
+        "grok-account" => Ok("opencode auth login xai"),
         "anthropic" => Ok("claude auth login && opencode auth login claude-agent"),
-        _ => Err("Wybierz OpenAI, Claude, Gemini lub xAI/Grok.".into()),
+        "claude-account" => Ok("claude auth login && opencode auth login claude-agent"),
+        "mistral" => Ok("opencode auth login mistral"),
+        "deepseek" => Ok("opencode auth login deepseek"),
+        "openrouter" => Ok("opencode auth login openrouter"),
+        "moonshotai" => Ok("opencode auth login moonshotai"),
+        "nous" => Ok("opencode auth login nous"),
+        "inception" => Ok("opencode auth login inception"),
+        "github-copilot" => Ok("opencode auth login github-copilot"),
+        _ => Err("Wybierz obsługiwanego dostawcę OpenCode.".into()),
     }
 }
 
@@ -620,6 +631,11 @@ mod tests {
             provider_login_command("xai").unwrap(),
             "opencode auth login xai"
         );
+        assert_eq!(provider_login_command("mistral").unwrap(), "opencode auth login mistral");
+        assert_eq!(provider_login_command("deepseek").unwrap(), "opencode auth login deepseek");
+        assert_eq!(provider_login_command("openrouter").unwrap(), "opencode auth login openrouter");
+        assert_eq!(provider_login_command("moonshotai").unwrap(), "opencode auth login moonshotai");
+        assert_eq!(provider_login_command("github-copilot").unwrap(), "opencode auth login github-copilot");
         assert!(provider_login_command("anthropic")
             .unwrap()
             .contains("claude auth login"));

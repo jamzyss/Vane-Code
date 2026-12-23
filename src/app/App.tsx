@@ -21,7 +21,7 @@ import {
   registerLocalModels, stopGeneration, saveApiKey, saveOllamaUrl, saveRole, sendMessage,
   getCodeProject, setCodeProject,
 } from "../lib/bridge";
-import type { AgentRole, ChatDelta, ChatSummary, Message, ModelBudget, ModelOption, ProviderStatus, UsageSummary, ViewKey } from "../lib/types";
+import type { AgentRole, ChatDelta, ChatSummary, ImageAttachment, Message, ModelBudget, ModelOption, ProviderStatus, UsageSummary, ViewKey } from "../lib/types";
 import vaneIcon from "../assets/vane-icon.png";
 
 const emptyChat: ChatSummary = { id: "demo-1", title: "Nowa rozmowa", updatedAt: new Date().toISOString() };
@@ -387,14 +387,15 @@ export function App() {
     return today;
   };
 
-  const submit = async (content: string, image = false, target?: ChatSummary) => {
+  const submit = async (content: string, image = false, target?: ChatSummary, attachments: ImageAttachment[] = []) => {
     let chat = target ?? activeChat;
-    if (!content.trim() || busy) return;
+    if ((!content.trim() && !attachments.length) || busy) return;
     // Komendy: /nowy /wyczysc /pauza /aktywnosc /panel /goal
     const command = content.trim().split(/\s+/)[0].toLowerCase();
     let codeMode = workspaceMode === "code";
     let activeCompareMode = compareMode;
     if (command === "/goal") {
+      if (attachments.length) { notify("/goal nie obsługuje obrazów. Wyślij obraz w trybie Chat."); return; }
       const goal = content.trim().slice(command.length).trim();
       setWorkspaceMode("code");
       setCompareMode(false);
@@ -414,8 +415,14 @@ export function App() {
     if (command === "/pauza") { if (generationChat.current) await stop(); notify("Zatrzymano agenta"); return; }
     if (command === "/aktywnosc") { setPanelOpen((v) => !v); return; }
     if (command === "/panel") { setSidebarOpen((v) => !v); return; }
+    if (attachments.length && codeMode) {
+      codeMode = false; activeCompareMode = false;
+      setWorkspaceMode("chat"); setCompareMode(false);
+      notify("Załączniki obrazów wysyłam w trybie Chat do modelu multimodalnego.");
+    }
+    if (attachments.length && selectedModel?.providerId === "opencode") setSelectedModel(null);
     if (activeCompareMode && (!selectedModel || !compareModel)) { await openModelPicker("primary"); return; }
-    let requestModel = selectedModel;
+    let requestModel = attachments.length && selectedModel?.providerId === "opencode" ? null : selectedModel;
     if (codeMode && !image && !activeCompareMode) {
       if (!selfProjectPath) {
         setSelfProjectOpen(true);
@@ -458,7 +465,7 @@ export function App() {
     generationChat.current = chatId;
     setCanStop(!!generationChat.current);
     setDraftPrompt("");
-    const userMessage: Message = { id: crypto.randomUUID(), role: "user", content, createdAt: new Date().toISOString() };
+    const userMessage: Message = { id: crypto.randomUUID(), role: "user", content, createdAt: new Date().toISOString(), attachments };
     setMessages((current) => [...current, userMessage]);
     const updatedAt = new Date().toISOString();
     setChats((current) => current.map((c) => c.id === chatId ? { ...c, updatedAt } : c));
@@ -468,14 +475,14 @@ export function App() {
       setChats((current) => current.map((item) => item.id === chatId ? { ...item, title } : item));
     }
     try {
-      if (image) {
+      if (image && attachments.length === 0) {
         const result = await generateImage(chatId, content);
         if (result) setMessages((current) => [...current, result]);
         else notify("Generowanie obrazu zatrzymane.");
-      } else if (activeCompareMode && selectedModel && compareModel) {
+      } else if (activeCompareMode && selectedModel && compareModel && attachments.length === 0) {
         await compareMessage(chatId, content, [selectedModel, compareModel], applyDelta);
       } else {
-        await sendMessage(chatId, content, applyDelta, requestModel ?? undefined, activeRole?.id, mcpIds, true, codeMode);
+        await sendMessage(chatId, content, applyDelta, requestModel ?? undefined, activeRole?.id, mcpIds, true, codeMode, attachments);
       }
     } catch (error) {
       const message = errorMessage(error, "Nie udało się wysłać wiadomości.");
@@ -575,7 +582,7 @@ export function App() {
     {activeRole && <div className="composer-context"><Icon n="bot" />{activeRole.name}<button onClick={() => setActiveRole(null)}>Usuń rolę <Icon n="x" /></button></div>}
     <Composer canStop={canStop} onStop={() => void stop()} onMcp={() => setMcpPicker(true)} mcpCount={mcpIds.length}
       initialDraft={draftPrompt} draftKey={activeChat.id} onRecall={() => [...messages].reverse().find((message) => message.role === "user")?.content ?? null}
-      onSubmit={(text, image) => { captureComposer(); void submit(text, image); }}
+      onSubmit={(text, image, attachments) => { captureComposer(); void submit(text, image, undefined, attachments); }}
       busy={busy} compareMode={compareMode} onCompare={() => { setCompareMode(!compareMode); if (!compareMode) void openModelPicker(selectedModel ? "compare" : "primary"); }}
       onSettings={() => void openModelPicker("primary")}
       mode={workspaceMode} profileLabel={activeRole?.name ?? "Domyślny profil"} projectPath={selfProjectPath} onProject={() => setSelfProjectOpen(true)}
@@ -732,7 +739,7 @@ export function App() {
       </div>}
 
       {settingsOpen && <SettingsDialog initialProvider={settingsProvider} onLoginProvider={async (providerId) => {
-        const providerName = { openai: "ChatGPT", anthropic: "Claude", google: "Google AI Ultra", xai: "Grok / SuperGrok" }[providerId];
+        const providerName = providers.find((provider) => provider.id === providerId)?.name ?? providerId;
         try { await beginProviderLogin(providerId); notify(`Otworzono logowanie do ${providerName}. Połącz konto w nowym terminalu, wróć tutaj i wybierz „Odśwież wykrywanie”.`); }
         catch (error) { notify(error instanceof Error ? error.message : "Nie udało się otworzyć logowania."); }
       }} onOpenCodeModels={async () => {
@@ -973,7 +980,7 @@ function MessageRow({ message, streaming, onRetry, mcpIds, onToolResult }: {
       window.setTimeout(() => setCopied(false), 1200);
     } catch { /* ignore */ }
   };
-  if (message.role === "user") return <div className="msg user"><div className="bubble">{message.content}</div></div>;
+  if (message.role === "user") return <div className="msg user"><div className="bubble">{message.attachments?.map((attachment, index) => <img className="message-image" key={`${attachment.name}-${index}`} src={`data:${attachment.mimeType};base64,${attachment.data}`} alt={attachment.name} />)}{message.content}</div></div>;
   const image = generatedImageUrl(message.content);
   const done = !streaming && message.done !== false;
   const stepText = streaming
@@ -1109,7 +1116,7 @@ function ModelPicker({ models, target, current, exclude, onPick, onClose, onSett
 }
 
 function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, onNavigate, providers, onClose, onRefresh, onNotice }: {
-  initialProvider: string; onOpenCodeModels: () => void; onLoginProvider: (providerId: "openai" | "anthropic" | "google" | "xai") => void;
+  initialProvider: string; onOpenCodeModels: () => void; onLoginProvider: (providerId: string) => void;
   onNavigate: (target: "profile" | "updates") => void; providers: ProviderStatus[]; onClose: () => void; onRefresh: () => void; onNotice: (text: string) => void;
 }) {
   const [selected, setSelected] = useState(initialProvider);
@@ -1173,13 +1180,18 @@ function SettingsDialog({ initialProvider, onOpenCodeModels, onLoginProvider, on
           </> : selected === "ollama" ? <>
             <label className="field-label">Adres lokalny</label><input className="text-input" value={ollamaUrl} onChange={(event) => setOllamaUrl(event.target.value)} placeholder="http://localhost:11434" />
             <p className="field-help">Upewnij się, że Ollama działa na tym urządzeniu. Vane Code nie wysyła żądań do zewnętrznego serwera.</p>
-          </> : selectedProvider?.detail === "Wkrótce" ? <div className="coming-soon"><span><Icon n="act" /></span><b>Wsparcie w przygotowaniu</b><small>Na początek dostępne są Ollama i OpenAI. Adaptery pozostałych dostawców dołączymy wkrótce.</small></div>
+          </> : selectedProvider?.kind === "opencode-account" ? <>
+            <p className="field-help">To konto łączy się przez oficjalne logowanie OpenCode. Vane Code pobierze modele po zakończeniu logowania; dostęp może zależeć od planu dostawcy.</p>
+            <button className="save-provider" onClick={() => onLoginProvider(selected)}>Zaloguj {providerName} przez OpenCode <Icon n="right" /></button>
+            <button className="remove-key" onClick={onRefresh}>Odśwież wykrywanie modeli</button>
+          </> : selectedProvider?.kind === "app" ? <div className="coming-soon"><span><Icon n="act" /></span><b>{selectedProvider.name === "Własny dostawca" ? "Dodaj własny endpoint w OpenCode" : "Integracja aplikacji niedostępna"}</b><small>{selectedProvider.name === "Własny dostawca" ? "Skonfiguruj dostawcę OpenAI-compatible w pliku konfiguracyjnym OpenCode. Po zapisaniu kliknij odśwież wykrywanie, a jego modele pojawią się w selektorze." : `${providerName} nie udostępnia jeszcze bezpiecznego adaptera w Vane Code. Nie pobieram ani nie kopiuję prywatnych sesji tej aplikacji.`}</small><button className="remove-key" onClick={() => setSelected("opencode")}>Sprawdź dostawców OpenCode</button></div>
+          : selectedProvider?.detail === "Wkrótce" ? <div className="coming-soon"><span><Icon n="act" /></span><b>Wsparcie w przygotowaniu</b><small>Na początek dostępne są Ollama i OpenAI. Adaptery pozostałych dostawców dołączymy wkrótce.</small></div>
             : <>
               <label className="field-label">Klucz API</label><input className="text-input" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={selectedProvider?.connected ? "Wpisz nowy klucz, aby go zmienić" : "sk-••••••••••••••••••••"} autoComplete="off" />
               <p className="field-help">Klucz jest zapisany w Windows Credential Manager. Nie trafia do bazy czatów ani na serwer Vane Code.</p>
               {selectedProvider?.connected && <button className="remove-key" onClick={async () => { await removeApiKey(selected); onRefresh(); onNotice("Klucz został usunięty z magazynu systemowego."); }}>Usuń zapisany klucz</button>}
             </>}
-          {selected !== "opencode" && <div className="provider-form-bottom">
+          {selected !== "opencode" && selectedProvider?.kind !== "opencode-account" && selectedProvider?.kind !== "app" && <div className="provider-form-bottom">
             <div className="secure-note"><Icon n="check" /><span>Szyfrowanie i przechowywanie systemowe</span></div>
             <button className="save-provider" onClick={() => void save()} disabled={saving || (selected !== "ollama" && !apiKey.trim() && !selectedProvider?.connected) || selectedProvider?.detail === "Wkrótce"}>{saving ? "Zapisywanie…" : "Zapisz dostawcę"}<Icon n="right" /></button>
           </div>}

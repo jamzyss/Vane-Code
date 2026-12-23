@@ -53,6 +53,16 @@ pub struct Message {
     pub route_reason: Option<String>,
     #[serde(default)]
     pub activities: Vec<ChatActivity>,
+    #[serde(default)]
+    pub attachments: Vec<ImageAttachment>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageAttachment {
+    pub name: String,
+    pub mime_type: String,
+    pub data: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
