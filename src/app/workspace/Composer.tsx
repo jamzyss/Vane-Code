@@ -3,13 +3,6 @@ import type { ModelOption } from "../../lib/types";
 import { flip, morph, popIn, reducedMotion, spark } from "./anim";
 import { I, Icon } from "./icons";
 
-type SpeechResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
-type SpeechEngine = {
-  lang: string; interimResults: boolean; onresult: ((event: SpeechResult) => void) | null;
-  onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void;
-};
-type SpeechConstructor = new () => SpeechEngine;
-
 const COMMANDS: [string, string][] = [
   ["/nowy", "Nowy czat"],
   ["/wyczysc", "Wyczyść czat"],
@@ -34,7 +27,6 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
   const [imageMode, setImageMode] = useState(false);
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
   const [status, setStatus] = useState("");
-  const [listening, setListening] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -53,7 +45,6 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
   const heat = useRef(0);
   const heatRaf = useRef(0);
   const file = useRef<HTMLInputElement>(null);
-  const speech = useRef<SpeechEngine | null>(null);
   const mounted = useRef(false);
 
   // FLIP: pole tekstowe płynie między środkiem a dołem.
@@ -75,7 +66,6 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
     try { if (value) localStorage.setItem(`vane-code.draft.${draftKey}`, value); else localStorage.removeItem(`vane-code.draft.${draftKey}`); }
     catch { /* Draft storage may be unavailable. */ }
   }, [draftKey, value]);
-  useEffect(() => () => speech.current?.abort(), []);
 
   // Licznik znaków z number pop-in (tylko zmienione cyfry).
   useEffect(() => {
@@ -142,22 +132,6 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
     setValue(""); setAttachment(null); setStatus("");
     if (textarea.current) textarea.current.style.height = "";
   };
-  const voice = () => {
-    if (listening) { speech.current?.stop(); return; }
-    const w = window as unknown as { SpeechRecognition?: SpeechConstructor; webkitSpeechRecognition?: SpeechConstructor };
-    const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Recognition) { setStatus("Dyktowanie nie jest dostępne w tym środowisku."); return; }
-    const instance = new Recognition(); speech.current = instance;
-    instance.lang = "pl-PL"; instance.interimResults = false;
-    instance.onresult = (e) => {
-      const text = Array.from(e.results).map((r) => r[0]?.transcript ?? "").join(" ");
-      setValue((v) => (v ? `${v} ${text}` : text));
-    };
-    instance.onerror = () => { setListening(false); setStatus("Nie udało się uruchomić dyktowania."); };
-    instance.onend = () => setListening(false);
-    try { instance.start(); setListening(true); setStatus(""); } catch { setStatus("Dyktowanie jest niedostępne."); }
-  };
-
   const parts = (modelLabel ?? "Auto · router").split(" · ");
   const modelName = parts[0];
   const modelSub = parts.slice(1).join(" · ");
@@ -236,9 +210,6 @@ export function Composer({ initialDraft, onSubmit, busy, canStop, onStop, onComp
               </button>
               <button role="menuitem" onClick={() => { onProject(); setModelOpen(false); }}>
                 <Icon n="folder" /><span className="truncate">Repozytorium projektu{projectPath ? " · połączone" : ""}</span>
-              </button>
-              <button role="menuitem" onClick={() => { voice(); setModelOpen(false); }}>
-                <Icon n="act" /><span>{listening ? "Zatrzymaj dyktowanie" : "Dyktowanie"}</span>
               </button>
               <button role="menuitem" onClick={() => { onSettings(); setModelOpen(false); }}>
                 <Icon n="gear" /><span>Wszystkie modele…</span>

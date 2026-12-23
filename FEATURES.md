@@ -28,7 +28,7 @@ Run scope: Playwright against the React/Vite preview in the isolated `ui-audit/a
 | Composer | Attachment menu | PASS — menu and file action are visible; file selection/upload not exercised |
 | Composer | Model picker | PASS — opens and displays an honest empty state; no provider models exist in preview |
 | Composer | MCP picker and compare flow | PARTIAL — menu entries visible; actual tool/model execution not tested |
-| Composer | Voice input | NOT TESTED — microphone permissions/native capability unavailable in preview |
+| Composer | Voice input | REMOVED — WebView2 has no speech recognition; the menu item was deleted |
 | Profile | Edit / share / copy or save stats | NOT TESTED |
 | Providers | API key, account login, OpenCode launch/URL, Ollama URL | NOT TESTED — native keyring/provider calls are unavailable in preview |
 | Updates | Release notes, preference toggles, check/install | NOT TESTED — native updater is unavailable in preview |

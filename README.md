@@ -186,6 +186,10 @@ Interfejs przestrzega przepisu Vane Code: tokeny, DM Sans i Geist Mono, górna b
 
 Zużycie tokenów jest liczone w każdej odpowiedzi: z wartości zgłoszonych przez dostawcę albo z szacunku (jeden token na cztery znaki promptu i odpowiedzi), gdy dostawca ich nie podaje. Obejmuje to OpenCode, porównania modeli i generowanie obrazów. Podgląd Vite zapisuje tokeny, wiadomości i żądania w `localStorage`, więc profil, wykres aktywności i cel dnia liczą się także bez Tauri. Szczegóły w `RELEASE_NOTES_0.16.0.md`.
 
+## Wersja desktopowa 0.18.0
+
+Usunięto niedziałające dyktowanie głosem z menu kompozytora. WebView2 nie ma wbudowanego rozpoznawania mowy. Szczegóły w `RELEASE_NOTES_0.18.0.md`.
+
 ## Wersja desktopowa 0.17.0
 
 Sprawdzanie i instalacja aktualizacji korzystają z kanału wydań GitHub. Kanał Stabilny czyta najnowsze wydanie, a Wczesny dostęp wydanie z tagiem `early-access`. Przełączniki w widoku aktualizacji działają w tle: pobierają nowe wersje, instalują je po zakończeniu pracy agentów i honorują prośby zespołu z pliku `team-update-request`. Konfiguracja kanału i sekrety są opisane w `RELEASE_NOTES_0.17.0.md`.

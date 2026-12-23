@@ -5,6 +5,9 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.18.0", [
+    "Usunięto niedziałające dyktowanie głosem z menu kompozytora. WebView2 nie ma wbudowanego rozpoznawania mowy.",
+  ]],
   ["0.17.0", [
     "Sprawdzanie aktualizacji korzysta z kanału wydań GitHub. Kanał Stabilny czyta najnowsze wydanie, a kanał Wczesny dostęp wydanie z tagiem early-access.",
     "Przełączniki działają w tle: automatyczne pobieranie, instalacja po zakończeniu pracy agentów i prośby członków zespołu o aktualizację na bezczynnym komputerze.",
