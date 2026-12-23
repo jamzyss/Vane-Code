@@ -292,6 +292,42 @@ mod preference_tests {
     }
 
     #[test]
+    fn edits_deletes_projects_and_clears_chat_messages() {
+        let directory = std::env::temp_dir().join(format!("smartrouter-test-{}", uuid::Uuid::new_v4()));
+        {
+            let mut db = open_database(&directory.join("test.sqlite3")).unwrap();
+            let chat = super::create_chat(&db).unwrap();
+            let message = crate::domain::Message {
+                id: uuid::Uuid::new_v4().to_string(), role: "user".to_owned(), content: "Wiadomość".to_owned(),
+                model_id: None, task_type: None, created_at: chrono::Utc::now().to_rfc3339(), route_reason: None,
+            };
+            super::insert_message(&db, &message, &chat.id).unwrap();
+            super::save_comparison_result(&db, "a", "pair", &chat.id, "ollama", "m", "odp", "coding").unwrap();
+            super::save_comparison_result(&db, "b", "pair", &chat.id, "openai", "n", "odp", "coding").unwrap();
+            super::select_comparison_winner(&mut db, "pair", "a").unwrap();
+            let space = super::create_space(&db, "Stary").unwrap();
+            super::assign_space(&db, &chat.id, Some(&space.id)).unwrap();
+            super::add_space_note(&db, Some(&space.id), "notatka").unwrap();
+            let renamed = super::rename_space(&db, &space.id, "  Nowy  ").unwrap();
+            assert_eq!(renamed.name, "Nowy");
+            assert!(super::rename_space(&db, &space.id, "   ").is_err());
+            assert!(super::rename_space(&db, "brak", "Nowy").is_err());
+            super::clear_chat_messages(&mut db, &chat.id).unwrap();
+            assert!(super::get_messages(&db, &chat.id).unwrap().is_empty());
+            assert!(super::display_messages(&db, &chat.id).unwrap().is_empty());
+            let results: i64 = db.query_row("SELECT COUNT(*) FROM comparison_results WHERE chat_id = ?1", [&chat.id], |row| row.get(0)).unwrap();
+            let votes: i64 = db.query_row("SELECT COUNT(*) FROM comparison_votes", [], |row| row.get(0)).unwrap();
+            assert_eq!((results, votes), (0, 0));
+            super::delete_space(&mut db, &space.id).unwrap();
+            assert!(super::list_spaces(&db).unwrap().is_empty());
+            assert_eq!(super::chat_space(&db, &chat.id).unwrap(), None);
+            assert!(super::space_notes(&db, Some(&space.id)).unwrap().is_empty());
+            assert!(super::delete_space(&mut db, &space.id).is_err());
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn stores_costs_and_accumulates_estimated_savings() {
         let directory = std::env::temp_dir().join(format!("smartrouter-test-{}", uuid::Uuid::new_v4()));
         {
@@ -579,6 +615,21 @@ pub fn create_space(db: &Connection, name: &str) -> Result<ProjectSpace, String>
     Ok(space)
 }
 
+pub fn rename_space(db: &Connection, id: &str, name: &str) -> Result<ProjectSpace, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 { return Err("Podaj nazwę projektu do 100 znaków.".to_owned()); }
+    let changed = db.execute("UPDATE project_spaces SET name = ?2 WHERE id = ?1", params![id, name]).map_err(|e| e.to_string())?;
+    if changed == 0 { return Err("Nie znaleziono projektu.".to_owned()); }
+    Ok(ProjectSpace { id: id.to_owned(), name: name.to_owned() })
+}
+
+pub fn delete_space(db: &mut Connection, id: &str) -> Result<(), String> {
+    let transaction = db.transaction().map_err(|e| e.to_string())?;
+    let changed = transaction.execute("DELETE FROM project_spaces WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
+    if changed == 0 { return Err("Nie znaleziono projektu.".to_owned()); }
+    transaction.commit().map_err(|e| e.to_string())
+}
+
 pub fn assign_space(db: &Connection, chat_id: &str, space_id: Option<&str>) -> Result<(), String> {
     if let Some(id) = space_id {
         db.execute("INSERT INTO chat_spaces (chat_id, space_id) VALUES (?1, ?2) ON CONFLICT(chat_id) DO UPDATE SET space_id=excluded.space_id",
@@ -623,6 +674,16 @@ pub fn delete_space_note(db: &Connection, id: &str) -> Result<(), String> {
 pub fn chat_notes(db: &Connection, chat_id: &str) -> Result<Vec<ProjectNote>, String> {
     let space = chat_space(db, chat_id)?;
     space_notes(db, space.as_deref())
+}
+
+/// Usuwa wiadomości i wyniki porównań rozmowy z bazy.
+pub fn clear_chat_messages(connection: &mut Connection, chat_id: &str) -> Result<(), String> {
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    transaction.execute("DELETE FROM comparison_votes WHERE winner_id IN (SELECT id FROM comparison_results WHERE chat_id = ?1)", [chat_id])
+        .map_err(|e| e.to_string())?;
+    transaction.execute("DELETE FROM comparison_results WHERE chat_id = ?1", [chat_id]).map_err(|e| e.to_string())?;
+    transaction.execute("DELETE FROM messages WHERE chat_id = ?1", [chat_id]).map_err(|e| e.to_string())?;
+    transaction.commit().map_err(|e| e.to_string())
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

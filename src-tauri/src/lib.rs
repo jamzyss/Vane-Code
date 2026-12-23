@@ -174,6 +174,12 @@ fn get_messages(
 }
 
 #[tauri::command]
+fn clear_chat_messages(chat_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut db = state.db.lock().map_err(|error| error.to_string())?;
+    storage::clear_chat_messages(&mut db, &chat_id)
+}
+
+#[tauri::command]
 fn list_notes(
     space_id: Option<String>,
     state: State<'_, AppState>,
@@ -208,6 +214,22 @@ fn list_spaces(state: State<'_, AppState>) -> Result<Vec<storage::ProjectSpace>,
 fn create_space(name: String, state: State<'_, AppState>) -> Result<storage::ProjectSpace, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
     storage::create_space(&db, &name)
+}
+
+#[tauri::command]
+fn rename_space(
+    id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<storage::ProjectSpace, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::rename_space(&db, &id, &name)
+}
+
+#[tauri::command]
+fn delete_space(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut db = state.db.lock().map_err(|e| e.to_string())?;
+    storage::delete_space(&mut db, &id)
 }
 
 #[tauri::command]
@@ -2060,6 +2082,7 @@ pub fn run() {
             rename_chat,
             delete_chat,
             get_messages,
+            clear_chat_messages,
             save_api_key,
             remove_api_key,
             get_ollama_url,
@@ -2076,6 +2099,8 @@ pub fn run() {
             delete_note,
             list_spaces,
             create_space,
+            rename_space,
+            delete_space,
             get_chat_space,
             assign_chat_space,
             list_available_models,

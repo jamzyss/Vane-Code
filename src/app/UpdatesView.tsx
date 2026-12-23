@@ -5,6 +5,11 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.19.0", [
+    "Nowa rozmowa dziedziczy projekt bieżącej rozmowy, także wtedy, gdy pierwsza wiadomość dopiero ją zapisuje w bazie.",
+    "Komenda /wyczysc usuwa wiadomości i wyniki porównań rozmowy z lokalnej bazy.",
+    "W widoku Pamięć projektu można zmienić nazwę i usunąć projekt. Rozmowy usuniętego projektu wracają do projektu domyślnego.",
+  ]],
   ["0.18.0", [
     "Usunięto niedziałające dyktowanie głosem z menu kompozytora. WebView2 nie ma wbudowanego rozpoznawania mowy.",
   ]],

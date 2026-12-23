@@ -103,9 +103,15 @@ export async function deleteChat(id: string): Promise<void> {
   if (index >= 0) demoChats.splice(index, 1);
 }
 
+const previewCleared = new Set<string>();
+export async function clearChat(chatId: string): Promise<void> {
+  if (isNative) return invoke("clear_chat_messages", { chatId });
+  previewCleared.add(chatId);
+}
+
 export async function getMessages(chatId: string): Promise<Message[]> {
   if (isNative) return invoke("get_messages", { chatId });
-  if (chatId === "demo-new") return [];
+  if (chatId === "demo-new" || previewCleared.has(chatId)) return [];
   const samples: Record<string, { prompt: string; answer: string }> = {
     "demo-1": { prompt: "Pomóż mi zaprojektować prosty routing modeli dla zadań programistycznych.", answer: "Zacznij od klasyfikacji intencji i tabeli rankingu jako danych. Dla zadań programistycznych sprawdź dostępność modeli, a potem wybierz najwyżej oceniony model spośród tych, które użytkownik podłączył. Jeśli jego limit jest niski, przejdź do kolejnej pozycji i pokaż krótkie uzasadnienie wyboru." },
     "demo-2": { prompt: "Zaproponuj spójny kierunek dla strony produktu.", answer: "Postaw na czytelną typografię, krótką hierarchię treści i niewiele kolorów akcentowych." },
@@ -357,6 +363,19 @@ export async function createSpace(name: string): Promise<ProjectSpace> {
   if (isNative) return invoke("create_space", { name });
   const space = { id: crypto.randomUUID(), name: name.trim() };
   previewSpaces.push(space); return space;
+}
+export async function renameSpace(id: string, name: string): Promise<ProjectSpace> {
+  if (isNative) return invoke("rename_space", { id, name });
+  const space = previewSpaces.find((item) => item.id === id);
+  if (!space) throw new Error("Nie znaleziono projektu.");
+  space.name = name.trim(); return { ...space };
+}
+export async function deleteSpace(id: string): Promise<void> {
+  if (isNative) return invoke("delete_space", { id });
+  const index = previewSpaces.findIndex((item) => item.id === id);
+  if (index < 0) throw new Error("Nie znaleziono projektu.");
+  previewSpaces.splice(index, 1);
+  for (const [chat, space] of [...previewChatSpaces.entries()]) if (space === id) previewChatSpaces.delete(chat);
 }
 export async function getChatSpace(chatId: string): Promise<string | null> {
   return isNative ? invoke("get_chat_space", { chatId }) : previewChatSpaces.get(chatId) ?? null;

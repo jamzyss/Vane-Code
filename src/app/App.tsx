@@ -17,7 +17,7 @@ import { getProfile, getProfileStats, getActivityHeatmap, updateProfile, appIdle
 import { conversationMarkdown } from "../lib/conversationMarkdown";
 import { readUiPreferences, writeUiPreferences } from "../lib/preferences";
 import {
-  assignChatSpace, createSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, getOpenCodeUrl, saveOpenCodeUrl, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listBudgets, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
+  assignChatSpace, clearChat, createSpace, getChatSpace, beginProviderLogin, getOpenCodePath, saveOpenCodePath, getOpenCodeUrl, saveOpenCodeUrl, launchOpenCode, callMcpTool, chooseWinner, compareMessage, createChat, deleteChat, deleteRole, generateImage, generatedImageUrl, getMessages, getOllamaUrl, getProviders, getUsageSummary, isNative, listBudgets, listChats, listMcpServers, listModels, listRoles, removeApiKey, renameChat, searchChats,
   registerLocalModels, stopGeneration, saveApiKey, saveOllamaUrl, saveRole, sendMessage,
   getCodeProject, setCodeProject,
 } from "../lib/bridge";
@@ -207,6 +207,13 @@ export function App() {
   const captureComposer = () => { flipRef.current = composerHostRef.current?.getBoundingClientRect() ?? null; };
   const activeChatIdRef = useRef(activeChat.id);
   activeChatIdRef.current = activeChat.id;
+  const draftSpaceRef = useRef<string | null>(null);
+  const currentChatSpace = async (): Promise<string | null> => {
+    if (!isNative) return null;
+    const currentId = activeChatIdRef.current;
+    if (chats.some((item) => item.id === currentId)) return getChatSpace(currentId);
+    return draftSpaceRef.current;
+  };
   const displayName = preferences.displayName.trim();
   const initials = displayName ? displayName.split(/\s+/).slice(0, 2).map((part) => part[0].toLocaleUpperCase()).join("") : (localProfile?.initials || "VC");
 
@@ -227,6 +234,7 @@ export function App() {
       ]);
       setChats(chatItems); setProviders(providerItems); setRoles(roleItems); setUsage(usageSummary); setModels(modelItems); setBudgets(budgetItems);
       const first = chatItems[0] ?? emptyChat;
+      draftSpaceRef.current = null;
       setActiveChat(first);
       setMessages(chatItems.length ? await getMessages(first.id) : []);
     } catch (error) {
@@ -256,6 +264,7 @@ export function App() {
     historyPosition.current = index; setHistoryIndex(index);
     const chat = chats.find((c) => c.id === entry.chat.id) ?? entry.chat;
     activeChatIdRef.current = chat.id;
+    draftSpaceRef.current = null;
     setActiveChat(chat); setView(entry.view);
     if (entry.view === "chat") {
       void getMessages(chat.id).then((result) => { if (activeChatIdRef.current === chat.id) setMessages(result); });
@@ -264,12 +273,16 @@ export function App() {
   const openChat = async (chat: ChatSummary) => {
     captureComposer();
     activeChatIdRef.current = chat.id;
+    draftSpaceRef.current = null;
     setActiveChat(chat);
     setView("chat");
     setMessages(await getMessages(chat.id));
   };
   const newChat = async () => {
     captureComposer();
+    let inheritedSpace: string | null = null;
+    try { inheritedSpace = await currentChatSpace(); } catch { inheritedSpace = null; }
+    draftSpaceRef.current = inheritedSpace;
     const chat: ChatSummary = { id: crypto.randomUUID(), title: "Nowa rozmowa", updatedAt: new Date().toISOString() };
     activeChatIdRef.current = chat.id;
     setActiveChat(chat);
@@ -373,16 +386,23 @@ export function App() {
     // Komendy: /nowy /wyczysc /pauza /aktywnosc /panel
     const command = content.trim().split(/\s+/)[0].toLowerCase();
     if (command === "/nowy") { void newChat(); notify("Nowy czat"); return; }
-    if (command === "/wyczysc") { setMessages([]); notify("Wyczyszczono czat"); return; }
+    if (command === "/wyczysc") {
+      try {
+        if (chats.some((item) => item.id === chat.id)) await clearChat(chat.id);
+        setMessages([]); notify("Wyczyszczono czat");
+      } catch (error) { notify(error instanceof Error ? error.message : "Nie udało się wyczyścić czatu."); }
+      return;
+    }
     if (command === "/pauza") { if (generationChat.current) await stop(); notify("Zatrzymano agenta"); return; }
     if (command === "/aktywnosc") { setPanelOpen((v) => !v); return; }
     if (command === "/panel") { setSidebarOpen((v) => !v); return; }
     if (compareMode && (!selectedModel || !compareModel)) { await openModelPicker("primary"); return; }
     if (!chats.some((item) => item.id === chat.id)) {
       try {
-        const space = isNative ? await getChatSpace(activeChatIdRef.current) : null;
+        const space = await currentChatSpace();
         const created = await createChat();
         if (space) await assignChatSpace(created.id, space);
+        draftSpaceRef.current = null;
         chat = created;
         activeChatIdRef.current = created.id;
         setActiveChat(created);
@@ -436,7 +456,7 @@ export function App() {
     if (busy || !task.trim() || !team.length) return;
     setBusy(true);
     try {
-      const space = isNative ? await getChatSpace(activeChatIdRef.current) : null;
+      const space = await currentChatSpace();
       const chat = await createChat();
       if (space) await assignChatSpace(chat.id, space);
       generationChat.current = chat.id; stopRequested.current = false; setCanStop(true);
@@ -617,7 +637,10 @@ export function App() {
                   void newChat().then(() => { setSelectedModel(model); setCompareMode(false); setActiveRole(null); setMcpIds([]); setDraftPrompt(prompt); })
                     .catch(() => notify("Nie udało się otworzyć zadania."));
                 }} />
-                : view === "memory" ? <MemoryView chatId={activeChat.id} chatTitle={activeChat.title} busy={busy} />
+                : view === "memory" ? <MemoryView chatId={activeChat.id} chatTitle={activeChat.title} busy={busy}
+                  draftSpace={chats.some((item) => item.id === activeChat.id) ? undefined : draftSpaceRef.current}
+                  onDraftSpaceChange={(spaceId) => { draftSpaceRef.current = spaceId; setSpacesVersion((value) => value + 1); }}
+                  onSpacesChanged={() => setSpacesVersion((value) => value + 1)} />
                 : view === "teams" ? <TeamsView roles={roles} onImportedRoles={(items) => setRoles((current) => [...current, ...items])} busy={busy} onRun={(task, team) => void runTeam(task, team)} onSave={storeRole} onDelete={removeRole} onUse={(role) => { setActiveRole(role); setView("chat"); }} />
                 : view === "review" ? <ReviewView onPropose={(prompt) => { setDraftPrompt(prompt); setCompareMode(false); setView("chat"); }} />
                 : <McpView />}
