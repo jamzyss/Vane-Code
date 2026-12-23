@@ -363,21 +363,34 @@ pub async fn models(executable: Option<&Path>) -> Result<Vec<String>, String> {
 
 pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usize) -> String {
     fn tail(value: &str, units: usize) -> String {
-        let mut kept = Vec::new();
+        value
+            .chars()
+            .rev()
+            .scan(0usize, |used, character| {
+                let next = character.len_utf16();
+                if *used + next > units { None } else { *used += next; Some(character) }
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
+    }
+    fn head_and_tail(value: &str, units: usize) -> String {
+        if value.encode_utf16().count() <= units { return value.to_owned(); }
+        const MARKER: &str = "\n[…]\n";
+        if units <= MARKER.encode_utf16().count() { return tail(value, units); }
+        let head_units = units.saturating_mul(2) / 3;
         let mut used = 0;
-        for character in value.chars().rev() {
+        let head: String = value.chars().take_while(|character| {
             let next = character.len_utf16();
-            if used + next > units {
-                break;
-            }
-            kept.push(character);
-            used += next;
-        }
-        kept.into_iter().rev().collect()
+            if used + next > head_units { false } else { used += next; true }
+        }).collect();
+        let tail_units = units.saturating_sub(head.encode_utf16().count() + MARKER.encode_utf16().count());
+        format!("{head}{MARKER}{}", tail(value, tail_units))
     }
 
     let context_budget = max_utf16.min(3_000);
-    let context = tail(context, context_budget);
+    let context = head_and_tail(context, context_budget);
     let header = if context.is_empty() {
         String::new()
     } else {
@@ -417,6 +430,15 @@ pub fn bounded_prompt(context: &str, turns: &[(String, String)], max_utf16: usiz
 pub fn agent_for_mode(code_mode: bool) -> &'static str {
     if code_mode { "build" } else { "plan" }
 }
+
+pub fn idle_timeout_for_agent(agent: &str) -> Duration {
+    if agent == "build" {
+        Duration::from_secs(30 * 60)
+    } else {
+        Duration::from_secs(5 * 60)
+    }
+}
+
 pub fn event(value: &Value) -> (Option<String>, u64) {
     let text = if value.get("type").and_then(Value::as_str) == Some("text") {
         value
@@ -483,8 +505,21 @@ where
     let mut lines = BufReader::new(stdout).lines();
     let mut output = String::new();
     let mut tokens = 0u64;
+    let idle_timeout = idle_timeout_for_agent(agent);
+    let timeout_message = if agent == "build" {
+        "OpenCode Build nie zgłosił postępu przez 30 minut."
+    } else {
+        "OpenCode nie zgłosił postępu przez 5 minut."
+    };
     let read = async {
-        while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+        loop {
+            let Some(line) = tokio::time::timeout(idle_timeout, lines.next_line())
+                .await
+                .map_err(|_| timeout_message.to_owned())?
+                .map_err(|error| error.to_string())?
+            else {
+                break;
+            };
             if let Ok(value) = serde_json::from_str::<Value>(&line) {
                 let (text, count) = event(&value);
                 tokens = tokens.saturating_add(count);
@@ -505,8 +540,7 @@ where
     };
     tokio::select! {
         _ = stopped.changed() => Err("Generowanie zatrzymane.".into()),
-        result = tokio::time::timeout(Duration::from_secs(180), read) =>
-            result.map_err(|_| "OpenCode przekroczył limit czasu.".to_owned())?,
+        result = read => result,
     }
 }
 
@@ -537,6 +571,12 @@ mod tests {
     fn code_mode_uses_build_while_regular_chat_stays_read_only() {
         assert_eq!(agent_for_mode(true), "build");
         assert_eq!(agent_for_mode(false), "plan");
+    }
+
+    #[test]
+    fn build_has_longer_idle_timeout_than_plan() {
+        assert_eq!(idle_timeout_for_agent("build"), Duration::from_secs(30 * 60));
+        assert_eq!(idle_timeout_for_agent("plan"), Duration::from_secs(5 * 60));
     }
 
     #[test]
