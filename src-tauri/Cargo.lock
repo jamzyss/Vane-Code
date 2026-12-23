@@ -4626,13 +4626,14 @@ dependencies = [
 
 [[package]]
 name = "vane-code"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "async-stream",
  "async-trait",
  "chrono",
  "futures-util",
  "keyring",
+ "regex",
  "reqwest",
  "rmcp",
  "rusqlite",

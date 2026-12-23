@@ -51,6 +51,8 @@ pub struct Message {
     pub task_type: Option<String>,
     pub created_at: String,
     pub route_reason: Option<String>,
+    #[serde(default)]
+    pub activities: Vec<ChatActivity>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,7 +78,19 @@ pub struct ChatDelta {
     pub task_type: Option<String>,
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<ChatActivity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub comparison_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatActivity {
+    pub id: String,
+    pub tool: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub output: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

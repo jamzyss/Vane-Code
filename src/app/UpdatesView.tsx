@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.31.0", [
+    "Wiadomości OpenCode pokazują dziennik użytych narzędzi: tytuł działania, polecenie lub ścieżkę i skrócony wynik. Dziennik można rozwinąć albo zwinąć.",
+    "Sekrety znalezione w szczegółach poleceń i wyników są ukrywane. Dostawcy, którzy nie udostępniają zdarzeń narzędzi, nie pokazują fikcyjnego toku pracy.",
+  ]],
   ["0.29.0", [
     "Długie zadania Code nie są już przerywane po 3 minutach. Limit 30 minut bezczynności odnawia się przy każdym zdarzeniu OpenCode; tryb planowania ma limit 5 minut.",
     "Instrukcje trybu Code wymagają przejścia od planu przez wszystkie kroki i weryfikację, bez zatrzymywania się po częściowej zmianie.",

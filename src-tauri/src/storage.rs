@@ -100,6 +100,15 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
            id TEXT PRIMARY KEY NOT NULL,
            name TEXT NOT NULL,
            url TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS message_activity (
+           id TEXT PRIMARY KEY NOT NULL,
+           message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+           position INTEGER NOT NULL,
+           tool TEXT NOT NULL,
+           title TEXT NOT NULL,
+           detail TEXT,
+           output TEXT
          );"
     ).map_err(|error| error.to_string())?;
     crate::profile::init(&connection)?;
@@ -179,8 +188,27 @@ pub fn get_messages(connection: &Connection, chat_id: &str) -> Result<Vec<Messag
     let rows = statement.query_map([chat_id], |row| Ok(Message {
         id: row.get(0)?, role: row.get(1)?, content: row.get(2)?, model_id: row.get(3)?,
         task_type: row.get(4)?, created_at: row.get(5)?, route_reason: row.get(6)?,
+        activities: Vec::new(),
     })).map_err(|error| error.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+    let mut messages = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+    let mut activity_statement = connection.prepare("SELECT id, tool, title, detail, output FROM message_activity WHERE message_id = ?1 ORDER BY position ASC")
+        .map_err(|error| error.to_string())?;
+    for message in &mut messages {
+        let rows = activity_statement.query_map([&message.id], |row| Ok(crate::domain::ChatActivity {
+            id: row.get(0)?, tool: row.get(1)?, title: row.get(2)?, detail: row.get(3)?, output: row.get(4)?,
+        })).map_err(|error| error.to_string())?;
+        message.activities = rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+    }
+    Ok(messages)
+}
+
+fn insert_message_activity(connection: &Connection, message: &Message) -> Result<(), String> {
+    for (position, activity) in message.activities.iter().enumerate() {
+        connection.execute("INSERT OR REPLACE INTO message_activity (id, message_id, position, tool, title, detail, output) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![activity.id, message.id, position as i64, activity.tool, activity.title, activity.detail, activity.output])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn insert_message(connection: &Connection, message: &Message, chat_id: &str) -> Result<(), String> {
@@ -188,6 +216,7 @@ pub fn insert_message(connection: &Connection, message: &Message, chat_id: &str)
         "INSERT INTO messages (id, chat_id, role, content, model_id, task_type, route_reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![message.id, chat_id, message.role, message.content, message.model_id, message.task_type, message.route_reason, message.created_at],
     ).map_err(|error| error.to_string())?;
+    insert_message_activity(connection, message)?;
     connection.execute("UPDATE chats SET updated_at = ?2 WHERE id = ?1", params![chat_id, message.created_at]).map_err(|error| error.to_string())?;
     if message.role == "user" {
         connection.execute("UPDATE chats SET title = ?2 WHERE id = ?1 AND title = 'Nowa rozmowa'", params![chat_id, title_from_content(&message.content)]).map_err(|error| error.to_string())?;
@@ -200,6 +229,7 @@ pub fn update_assistant_message(connection: &Connection, message: &Message, chat
         "INSERT INTO messages (id, chat_id, role, content, model_id, task_type, route_reason, created_at) VALUES (?1, ?2, 'assistant', ?3, ?4, ?5, ?6, ?7)",
         params![message.id, chat_id, message.content, message.model_id, message.task_type, message.route_reason, message.created_at],
     ).map_err(|error| error.to_string())?;
+    insert_message_activity(connection, message)?;
     connection.execute("UPDATE chats SET updated_at = ?2 WHERE id = ?1", params![chat_id, message.created_at]).map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -256,6 +286,27 @@ mod preference_tests {
     use super::{get_preference, open_database, set_preference};
 
     #[test]
+    fn persists_agent_activity_with_the_assistant_message() {
+        let directory = std::env::temp_dir().join(format!("vane-activity-{}", uuid::Uuid::new_v4()));
+        let db = open_database(&directory.join("test.sqlite3")).unwrap();
+        let chat = super::create_chat(&db).unwrap();
+        let message = crate::domain::Message {
+            id: uuid::Uuid::new_v4().to_string(), role: "assistant".into(), content: "Gotowe".into(),
+            model_id: Some("openai/test".into()), task_type: Some("coding".into()),
+            created_at: chrono::Utc::now().to_rfc3339(), route_reason: None,
+            activities: vec![crate::domain::ChatActivity {
+                id: "tool-1".into(), tool: "bash".into(), title: "cargo test".into(),
+                detail: Some("cargo test".into()), output: Some("ok".into()),
+            }],
+        };
+        super::update_assistant_message(&db, &message, &chat.id).unwrap();
+        let loaded = super::get_messages(&db, &chat.id).unwrap();
+        assert_eq!(loaded[0].activities[0].title, "cargo test");
+        drop(db);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn preference_survives_reopening_database() {
         let directory = std::env::temp_dir().join(format!("smartrouter-test-{}", uuid::Uuid::new_v4()));
         let path = directory.join("test.sqlite3");
@@ -280,6 +331,7 @@ mod preference_tests {
                 let message = crate::domain::Message {
                     id: uuid::Uuid::new_v4().to_string(), role: "user".to_owned(), content: content.to_owned(),
                     model_id: None, task_type: None, created_at: chrono::Utc::now().to_rfc3339(), route_reason: None,
+                    activities: Vec::new(),
                 };
                 super::insert_message(&db, &message, &chat.id).unwrap();
             }
@@ -300,6 +352,7 @@ mod preference_tests {
             let message = crate::domain::Message {
                 id: uuid::Uuid::new_v4().to_string(), role: "user".to_owned(), content: "Wiadomość".to_owned(),
                 model_id: None, task_type: None, created_at: chrono::Utc::now().to_rfc3339(), route_reason: None,
+                activities: Vec::new(),
             };
             super::insert_message(&db, &message, &chat.id).unwrap();
             super::save_comparison_result(&db, "a", "pair", &chat.id, "ollama", "m", "odp", "coding").unwrap();
@@ -361,6 +414,7 @@ pub fn select_comparison_winner(connection: &mut Connection, comparison_id: &str
         params![winner_id, comparison_id], |row| Ok((row.get(0)?, Message {
             id: winner_id.to_owned(), role: "assistant".to_owned(), model_id: Some(row.get(1)?), content: row.get(2)?,
             task_type: Some(row.get(3)?), created_at: row.get(4)?, route_reason: Some("Wybrany wynik porównania".to_owned()),
+            activities: Vec::new(),
         }))
     ).map_err(|error| error.to_string())?;
     let count: i64 = transaction.query_row("SELECT COUNT(*) FROM comparison_results WHERE comparison_id = ?1", [comparison_id], |row| row.get(0))
@@ -592,7 +646,7 @@ pub fn display_messages(connection: &Connection, chat_id: &str) -> Result<Vec<Di
     ).map_err(|error| error.to_string())?;
     let rows = statement.query_map([chat_id], |row| Ok(DisplayMessage {
         message: Message { id: row.get(0)?, role: row.get(1)?, content: row.get(2)?, model_id: row.get(3)?,
-            task_type: row.get(4)?, created_at: row.get(5)?, route_reason: row.get(6)? },
+            task_type: row.get(4)?, created_at: row.get(5)?, route_reason: row.get(6)?, activities: Vec::new() },
         comparison_id: row.get(7)?, done: true,
     })).map_err(|error| error.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())

@@ -233,3 +233,7 @@ W trybie Code Vane Code uruchamia agenta OpenCode Build, który najpierw planuje
 ## Wersja desktopowa 0.29.0
 
 Długie zadania Code nie są już ucinane po stałych 180 sekundach. Agent Build może pracować do 30 minut bez zdarzeń OpenCode; zwykłe planowanie ma limit 5 minut bezczynności. Każde zdarzenie CLI odnawia limit. Szczegóły w `RELEASE_NOTES_0.29.0.md`.
+
+## Wersja desktopowa 0.31.0
+
+Odpowiedzi OpenCode zawierają rozwijany dziennik zakończonych działań narzędzi, z opisem, poleceniem lub ścieżką i skróconym wynikiem. Szczegóły są filtrowane pod kątem typowych sekretów. Szczegóły w `RELEASE_NOTES_0.31.0.md`.

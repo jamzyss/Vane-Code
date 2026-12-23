@@ -556,7 +556,7 @@ async fn run_comparison_branch(
             .collect::<Vec<_>>();
         let prompt = opencode::bounded_prompt("", &turns, 14_000);
         let prompt_tokens = profile::estimate_tokens(&prompt);
-        let emit = |delta: String, done: bool| {
+        let emit = |delta: String, done: bool, activity: Option<domain::ChatActivity>| {
             input
                 .app
                 .emit(
@@ -569,18 +569,19 @@ async fn run_comparison_branch(
                         model_id: Some(input.model.model_id.clone()),
                         task_type: Some(input.task_type.clone()),
                         reason: Some("OpenCode · tryb planowania".to_owned()),
+                        activity,
                         comparison_id: Some(input.comparison_id.clone()),
                     },
                 )
                 .map_err(|error| error.to_string())
         };
-        emit(String::new(), false)?;
+        emit(String::new(), false, None)?;
         let (output, total_tokens) = if input.endpoint_connected && input.opencode_path.is_none() {
             let result = tokio::select! {
                 _ = stopped.changed() => return Ok(None),
                 result = opencode::generate_http(&input.opencode_client, &input.opencode_url, &input.model.model_id, &prompt) => result?,
             };
-            emit(result.clone(), false)?;
+            emit(result.clone(), false, None)?;
             (result, 0)
         } else {
             opencode::generate(
@@ -590,11 +591,11 @@ async fn run_comparison_branch(
                 opencode::agent_for_mode(false),
                 None,
                 &mut stopped,
-                |text| emit(text.to_owned(), false),
+                |text, activity| emit(text.to_owned(), false, activity),
             )
             .await?
         };
-        emit(String::new(), true)?;
+        emit(String::new(), true, None)?;
         let total_tokens = if total_tokens > 0 {
             total_tokens
         } else {
@@ -651,6 +652,7 @@ async fn run_comparison_branch(
                     model_id: Some(input.model.model_id.clone()),
                     task_type: Some(input.task_type.clone()),
                     reason: Some("Porównanie modeli".to_owned()),
+                    activity: None,
                     comparison_id: Some(input.comparison_id.clone()),
                 },
             )
@@ -729,6 +731,7 @@ async fn compare_message(
         task_type: Some(task_type.clone()),
         created_at: Utc::now().to_rfc3339(),
         route_reason: None,
+        activities: Vec::new(),
     };
     let (history, notes) = {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1088,6 +1091,7 @@ async fn generate_image(
         task_type: Some("image".to_owned()),
         created_at: Utc::now().to_rfc3339(),
         route_reason: None,
+        activities: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1111,6 +1115,7 @@ async fn generate_image(
             "Najwyżej oceniony dostępny model obrazowy Gemini · wynik {:.2}",
             entry.score
         )),
+        activities: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1152,6 +1157,7 @@ async fn send_message(
         task_type: Some(task_type.clone()),
         created_at: Utc::now().to_rfc3339(),
         route_reason: None,
+        activities: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1238,7 +1244,9 @@ async fn send_message(
             .collect::<Vec<_>>();
         let prompt = opencode::bounded_prompt(&context, &turns, 14_000);
         let id = Uuid::new_v4().to_string();
-        let delta = |text: String, done: bool| {
+        let mut activities = Vec::new();
+        let mut delta = |text: String, done: bool, activity: Option<domain::ChatActivity>| {
+            if let Some(activity) = &activity { activities.push(activity.clone()); }
             app.emit(
                 "chat:delta",
                 ChatDelta {
@@ -1249,12 +1257,13 @@ async fn send_message(
                     model_id: Some(choice.model_id.clone()),
                     task_type: Some(task_type.clone()),
                     reason: Some(if code_mode { "OpenCode · Plan + Build" } else { "OpenCode · tryb planowania" }.into()),
+                    activity,
                     comparison_id: None,
                 },
             )
             .map_err(|e| e.to_string())
         };
-        delta(String::new(), false)?;
+        delta(String::new(), false, None)?;
         let (output, tokens) = if endpoint_connected && !installed {
             if code_mode {
                 return Err("Tryb Build wymaga zainstalowanego CLI OpenCode. Zainstaluj OpenCode lub wskaż jego ścieżkę w ustawieniach.".into());
@@ -1263,7 +1272,7 @@ async fn send_message(
                 _ = stopped.changed() => return Ok(()),
                 result = opencode::generate_http(&state.client, &opencode_url, &choice.model_id, &prompt) => result?,
             };
-            delta(output.clone(), false)?;
+            delta(output.clone(), false, None)?;
             (output, 0)
         } else {
             opencode::generate(
@@ -1273,10 +1282,12 @@ async fn send_message(
                 opencode::agent_for_mode(code_mode),
                 code_project_root.as_deref(),
                 &mut stopped,
-                |text| delta(text.to_owned(), false),
+                |text, activity| delta(text.to_owned(), false, activity),
             )
             .await?
         };
+        delta(String::new(), true, None)?;
+        drop(delta);
         let message = Message {
             id: id.clone(),
             role: "assistant".into(),
@@ -1285,6 +1296,7 @@ async fn send_message(
             task_type: Some(task_type.clone()),
             created_at: Utc::now().to_rfc3339(),
             route_reason: Some(if code_mode { "OpenCode · Plan + Build" } else { "OpenCode · tryb planowania" }.into()),
+            activities,
         };
         {
             let db = state.db.lock().map_err(|e| e.to_string())?;
@@ -1297,7 +1309,6 @@ async fn send_message(
             };
             profile::record_usage(&db, counted, 1)?;
         }
-        delta(String::new(), true)?;
         return Ok(());
     }
     let manual_entry = model.as_ref().map(|choice| domain::RankingEntry {
@@ -1674,6 +1685,7 @@ async fn send_message(
             model_id: Some(model_id.clone()),
             task_type: Some(task_type.clone()),
             reason: Some(reason.clone()),
+            activity: None,
             comparison_id: None,
         },
     )
@@ -1689,6 +1701,7 @@ async fn send_message(
             model_id: None,
             task_type: None,
             reason: None,
+            activity: None,
             comparison_id: None,
         },
     )
@@ -1730,6 +1743,7 @@ async fn send_message(
                     model_id: None,
                     task_type: None,
                     reason: None,
+                    activity: None,
                     comparison_id: None,
                 },
             )
@@ -1754,6 +1768,7 @@ async fn send_message(
         task_type: Some(task_type.clone()),
         created_at: Utc::now().to_rfc3339(),
         route_reason: Some(reason.clone()),
+        activities: Vec::new(),
     };
     {
         let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -1778,6 +1793,7 @@ async fn send_message(
             model_id: Some(model_id),
             task_type: Some(task_type),
             reason: Some(reason),
+            activity: None,
             comparison_id: None,
         },
     )

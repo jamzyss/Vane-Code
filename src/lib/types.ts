@@ -22,6 +22,15 @@ export interface Message {
   routeReason?: string;
   comparisonId?: string;
   done?: boolean;
+  activities?: ChatActivity[];
+}
+
+export interface ChatActivity {
+  id: string;
+  tool: string;
+  title: string;
+  detail?: string;
+  output?: string;
 }
 
 export interface ModelOption {
@@ -120,5 +129,6 @@ export interface ChatDelta {
   modelId?: string;
   taskType?: TaskType;
   reason?: string;
+  activity?: ChatActivity;
   comparisonId?: string;
 }

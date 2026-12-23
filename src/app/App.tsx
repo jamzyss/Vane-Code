@@ -347,6 +347,7 @@ export function App() {
         next[index] = {
           ...next[index],
           content: next[index].content + delta.delta,
+          ...(delta.activity ? { activities: [...(next[index].activities ?? []), delta.activity] } : {}),
           ...(delta.done ? { modelId: delta.modelId, taskType: delta.taskType, routeReason: delta.reason } : {}),
           done: delta.done,
         };
@@ -358,6 +359,7 @@ export function App() {
         createdAt: new Date().toISOString(), taskType: delta.taskType,
         modelId: delta.modelId, routeReason: delta.reason,
         comparisonId: delta.comparisonId, done: delta.done,
+        activities: delta.activity ? [delta.activity] : [],
       }];
     });
   };
@@ -963,6 +965,7 @@ function MessageRow({ message, streaming, onRetry, mcpIds, onToolResult }: {
   message: Message; streaming: boolean; onRetry: () => void; mcpIds: string[]; onToolResult: (result: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(streaming);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(message.content);
@@ -983,6 +986,14 @@ function MessageRow({ message, streaming, onRetry, mcpIds, onToolResult }: {
         <span className="spin">{done ? <Icon n="check" /> : null}</span>
         <span>{stepText}</span>
       </div>
+      {!!message.activities?.length && <details className="activity-trace" open={activityOpen} onToggle={(event) => setActivityOpen(event.currentTarget.open)}>
+        <summary>Działania modelu <span>{message.activities.length}</span></summary>
+        <div className="activity-items">{message.activities.map((activity, index) => <article className="activity-item" key={`${activity.id}-${index}`}>
+          <div className="activity-heading"><span className="activity-check">✓</span><strong>{activity.title}</strong><code>{activity.tool}</code></div>
+          {activity.detail && <pre>{activity.detail}</pre>}
+          {activity.output && <pre className="activity-output">{activity.output}</pre>}
+        </article>)}</div>
+      </details>}
       {image ? <img className="generated-image" src={image} alt="Wygenerowany obraz" />
         : <div className="say">{streaming ? (message.content ? <StreamWords text={message.content} /> : null) : (message.content ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown> : null)}</div>}
       {done && <McpProposals content={message.content} selectedIds={mcpIds} onResult={onToolResult} />}

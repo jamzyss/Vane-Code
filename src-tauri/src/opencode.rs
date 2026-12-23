@@ -466,7 +466,7 @@ pub fn idle_timeout_for_agent(agent: &str) -> Duration {
     }
 }
 
-pub fn event(value: &Value) -> (Option<String>, u64) {
+pub fn event(value: &Value) -> (Option<String>, u64, Option<crate::domain::ChatActivity>) {
     let text = if value.get("type").and_then(Value::as_str) == Some("text") {
         value
             .pointer("/part/text")
@@ -483,7 +483,35 @@ pub fn event(value: &Value) -> (Option<String>, u64) {
     } else {
         0
     };
-    (text, tokens)
+    let activity = if value.get("type").and_then(Value::as_str) == Some("tool_use") {
+        let part = value.get("part");
+        let state = part.and_then(|part| part.get("state"));
+        let tool = activity_string(part, "tool").unwrap_or("tool");
+        let title = activity_string(state, "title").unwrap_or(tool);
+        let detail = state.and_then(|state| state.pointer("/input/command")).and_then(Value::as_str)
+            .or_else(|| state.and_then(|state| state.pointer("/input/filePath")).and_then(Value::as_str))
+            .map(|value| safe_activity_text(value, 1000));
+        let output = activity_string(state, "output").map(|value| safe_activity_text(value, 2000));
+        Some(crate::domain::ChatActivity {
+            id: activity_string(part, "callID").unwrap_or("").to_owned(),
+            tool: tool.to_owned(),
+            title: title.chars().take(180).collect(),
+            detail,
+            output,
+        })
+    } else { None };
+    (text, tokens, activity)
+}
+
+fn activity_string<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a str> {
+    value.and_then(|value| value.get(key)).and_then(Value::as_str)
+}
+
+fn safe_activity_text(text: &str, max_chars: usize) -> String {
+    let bounded: String = text.chars().take(max_chars).collect();
+    regex::Regex::new(r"(?i)(api[_-]?key|token|password|secret)\s*[:=]\s*([^\s,;]+)")
+        .map(|pattern| pattern.replace_all(&bounded, "$1=[ukryto]").into_owned())
+        .unwrap_or(bounded)
 }
 
 fn generation_error(value: &Value) -> String {
@@ -515,7 +543,7 @@ pub async fn generate<F>(
     mut emit: F,
 ) -> Result<(String, u64), String>
 where
-    F: FnMut(&str) -> Result<(), String>,
+    F: FnMut(&str, Option<crate::domain::ChatActivity>) -> Result<(), String>,
 {
     if prompt.encode_utf16().count() > 16000 {
         return Err("Rozmowa jest zbyt długa dla wywołania OpenCode. Otwórz nowy czat.".into());
@@ -551,12 +579,13 @@ where
                 break;
             };
             if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                let (text, count) = event(&value);
+                let (text, count, activity) = event(&value);
                 tokens = tokens.saturating_add(count);
                 if let Some(text) = text {
-                    emit(&text)?;
+                    emit(&text, None)?;
                     output.push_str(&text);
                 }
+                if let Some(activity) = activity { emit("", Some(activity))?; }
                 if value.get("type").and_then(Value::as_str) == Some("error") {
                     return Err(generation_error(&value));
                 }
@@ -658,6 +687,16 @@ mod tests {
             .1,
             8
         );
+    }
+
+    #[test]
+    fn extracts_tool_activity_without_exposing_unbounded_output() {
+        let (_, _, activity) = event(&serde_json::json!({"type":"tool_use","part":{"callID":"call-1","tool":"bash","state":{"title":"Uruchom testy","input":{"command":"cargo test"},"output":"ok"}}}));
+        let activity = activity.unwrap();
+        assert_eq!(activity.tool, "bash");
+        assert_eq!(activity.title, "Uruchom testy");
+        assert_eq!(activity.detail.as_deref(), Some("cargo test"));
+        assert_eq!(activity.output.as_deref(), Some("ok"));
     }
 
     #[test]
