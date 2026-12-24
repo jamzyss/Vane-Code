@@ -5,6 +5,10 @@ import { checkForUpdates, getUpdatePreferences, getUpdateStatus, installUpdateWh
 import { Icon } from "./workspace/icons";
 
 const WHATS_NEW: [string, string[]][] = [
+  ["0.33.0", [
+    "Przeniesiono wygląd prototypu HTML do interfejsu Vane Code: neutralne powierzchnie, kompaktowy górny pasek, rail nawigacji i odświeżony composer.",
+    "Zachowano prawdziwe czaty i dane lokalne. Przykładowe odpowiedzi ani statystyki z prototypu nie zostały przeniesione.",
+  ]],
   ["0.32.0", [
     "Wklej zrzut ekranu przez Ctrl+V albo dodaj maksymalnie 6 obrazów z dysku. Obrazy są wysyłane do modeli vision OpenAI, Claude, Gemini lub Ollama i pozostają zapisane lokalnie przy rozmowie.",
     "Dodano logowania OpenCode dla ChatGPT, Claude, Gemini, Grok, Hermes, Mistral, DeepSeek, OpenRouter, Kimi, Inception i GitHub Copilot. Cursor, Cline, Pi, Muse i Devin są widoczne jako aplikacje bez bezpośredniego adaptera.",

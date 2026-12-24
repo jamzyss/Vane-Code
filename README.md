@@ -241,3 +241,8 @@ Odpowiedzi OpenCode zawierają rozwijany dziennik zakończonych działań narzę
 ## Wersja desktopowa 0.32.0
 
 Composer obsługuje obrazy wklejane ze schowka i dodawane z plików, z podglądem oraz analizą przez adaptery vision. Ustawienia zawierają nowe logowania OpenCode i jawnie oznaczone aplikacje, które nie mają bezpośredniej integracji. Szczegóły w `RELEASE_NOTES_0.32.0.md`.
+
+
+## Wersja desktopowa 0.33.0
+
+Przeniesiono neutralny wygląd z prototypu HTML do żywego interfejsu React: pasek górny, rail nawigacji, panel sesji, główny czat i panel aktywności. Zachowano działające czaty, composer i lokalne dane. Szczegóły w RELEASE_NOTES_0.33.0.md.

@@ -609,7 +609,7 @@ export function App() {
         <aside className="side">
           <ChatSidebar chats={chats} spacesVersion={spacesVersion} activeId={view === "chat" ? activeChat.id : ""} workingId={workingId} pinned={pinned}
             unreadOnly={unreadOnly} onUnreadOnly={setUnreadOnly} sort={sort} onSort={setSort}
-            goal={goal} week={week} showWeek={!home} litAnim={dayAnim} loading={startupLoading} error="" onRetry={() => void refresh()}
+            goal={goal} week={week} showWeek litAnim={dayAnim} loading={startupLoading} error="" onRetry={() => void refresh()}
             onOpen={(chat) => void openChat(chat)} onMenu={(chat, x, y) => setChatMenu({ chat, x, y })} onNew={() => void newChat()} />
         </aside>
         <section className={`main ${home ? "home" : ""}`}>
